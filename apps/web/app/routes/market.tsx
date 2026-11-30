@@ -25,18 +25,34 @@ export default function Market() {
   const navigate = useNavigate();
   // One-shot save notice: capture the flag once, then clear it from history state so a
   // reload or a later Back to this entry does not re-announce a stale success.
-  const [justSaved] = useState(() => (location.state as { saved?: boolean } | null)?.saved === true);
-  const cleared = useRef(false);
+  const [justSaved, setJustSaved] = useState(() =>
+    (location.state as { saved?: boolean } | null)?.saved === true,
+  );
+  const clearingSaved = useRef(false);
+  const previousLocationKey = useRef(location.key);
   useEffect(() => {
-    if (!justSaved || cleared.current) return;
-    cleared.current = true;
-    const rest = { ...(location.state as Record<string, unknown> | null) };
-    delete rest.saved;
-    navigate(`${location.pathname}${location.search}${location.hash}`, {
-      replace: true,
-      state: Object.keys(rest).length > 0 ? rest : null,
-    });
-  }, [justSaved, location, navigate]);
+    if ((location.state as { saved?: boolean } | null)?.saved === true) {
+      if (clearingSaved.current) return;
+      clearingSaved.current = true;
+      const rest = { ...(location.state as Record<string, unknown> | null) };
+      delete rest.saved;
+      navigate(`${location.pathname}${location.search}${location.hash}`, {
+        replace: true,
+        state: Object.keys(rest).length > 0 ? rest : null,
+      });
+      return;
+    }
+    if (previousLocationKey.current !== location.key) {
+      previousLocationKey.current = location.key;
+      // The first key change is the replace that consumes `saved`; subsequent
+      // entries clear the rendered notice while leaving history state clean.
+      if (clearingSaved.current) {
+        clearingSaved.current = false;
+        return;
+      }
+      setJustSaved(false);
+    }
+  }, [location, navigate]);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<Category | "all">("all");
   const [sort, setSort] = useState<MarketSort>("newest");
