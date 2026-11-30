@@ -393,6 +393,8 @@ export default function Connections() {
         >
           <div className="flex flex-wrap items-center gap-2">
             <Button95 onClick={copyConnectLink} disabled={busy || !social.settingsReady || !settings.handle}>Text my connect link</Button95>
+            <Link to="/discover" className="underline">Find people on Discover</Link>
+            <Link to="/messages" className="underline">Open Messages</Link>
           </div>
           <p className="text-[var(--w95-muted)]">Send your link to a friend. Their link opens your conversation.</p>
           <details>
