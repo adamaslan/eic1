@@ -17,6 +17,7 @@ export default [
     route("tools/music", "routes/music.tsx"),
     route("tools/calendar", "routes/calendar.tsx"),
     route("tools/chores", "routes/chores.tsx"),
+    route("games", "routes/games.tsx"),
     route("vault", "routes/vault.tsx"),
     route("item/:id", "routes/item.tsx"),
   ]),

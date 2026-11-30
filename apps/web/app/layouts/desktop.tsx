@@ -19,6 +19,7 @@ const TABS = [
   { id: "compose", label: "+ Post" },
   { id: "draw", label: "Paint" },
   { id: "tools", label: "Tools" },
+  { id: "games", label: "Games" },
   { id: "connections", label: "Connections" },
   { id: "graph", label: "Graph" },
   { id: "vault", label: "Vault" },
@@ -31,6 +32,7 @@ const START_ITEMS: StartItem[] = [
   { to: "/draw", label: "Paint", icon: "🖌️" },
   { to: "/tools/journal", label: "Journal", icon: "📓" },
   { to: "/tools/music", label: "Music", icon: "🎵" },
+  { to: "/games", label: "Games", icon: "🎲" },
   { to: "/tools/calendar", label: "Calendar", icon: "📅" },
   { to: "/connections", label: "Friends", icon: "💌" },
   { to: "/profile", label: "My profile", icon: "😎" },
@@ -70,6 +72,8 @@ export default function DesktopLayout() {
         ? "draw"
       : pathname.startsWith("/tools")
         ? "tools"
+      : pathname.startsWith("/games")
+        ? "games"
       : pathname.startsWith("/connections")
         ? "connections"
         : pathname.startsWith("/graph")

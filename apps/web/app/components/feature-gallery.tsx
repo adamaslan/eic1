@@ -19,6 +19,7 @@ const TRACK_COUNT = musicCatalog.length;
 const AVATAR_COUNT = PROFILE_AVATARS.length;
 
 const MAKE_AND_PLAY: GalleryFeature[] = [
+  { title: "Games with friends", blurb: "Play Two truths and a lie or build an emoji story together on one screen.", to: "/games", access: "vault" },
   {
     title: "Music library",
     blurb: `${TRACK_COUNT} original songs, free to play. No account, nothing to set up.`,
@@ -117,6 +118,7 @@ function ctaLabel(access: Access, unlocked: boolean): string {
 }
 
 const GLYPHS: Record<string, string> = {
+  "Games with friends": "🎲",
   "Music library": "♫", Paint: "✿", "Hand-drawn avatars": "☺", "Avatar stickers": "✧",
   "Profile Studio": "◕", "Music player": "▶", "Photo feed": "▧", "Marketplace picks": "✦",
   "Connections map": "⌘", "Connect and chat": "☏", Journal: "✎", Calendar: "▦", "Chore chart": "✓", "Rearrangeable home": "▤",

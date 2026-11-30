@@ -10,6 +10,7 @@ export function meta(_args: Route.MetaArgs) {
 }
 
 const TOOLS = [
+  { to: "/games", name: "Games", blurb: "Play Two truths and a lie or build an emoji story together on one screen." },
   { to: "/tools/journal", name: "Journal", blurb: "Write private entries. Each one is encrypted in your vault." },
   {
     to: "/tools/music",
