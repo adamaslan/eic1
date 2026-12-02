@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { Window } from "~/ui95/Window";
 import { Button95 } from "~/ui95/Button95";
 import { DirectoryController, searchCards, type DirectoryCard } from "~/platform/discover-controller";
+import { PersonCircle } from "~/components/person-circle";
 
 export function DiscoverDirectory({ controller }: { controller: DirectoryController }) {
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot, controller.snapshot);
@@ -19,7 +20,7 @@ export function DiscoverDirectory({ controller }: { controller: DirectoryControl
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><h1 className="text-lg font-bold">Find your people</h1><p>Browse people who chose to be here.</p></div>
-            <Link className="inline-flex min-h-[44px] items-center underline" to="/connections">Friends &amp; chats</Link>
+            <span className="flex gap-3"><Link className="inline-flex min-h-[44px] items-center underline" to="/messages">Messages</Link><Link className="inline-flex min-h-[44px] items-center underline" to="/connections">Friends &amp; chats</Link></span>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border border-[var(--w95-muted)] bg-white p-3">
             <div><p className="font-bold">{state.visibility === "listed" ? "You are in Discover" : state.visibility === "hidden" ? "You are hidden from Discover" : "Visibility not confirmed"}</p><p>Hiding keeps your friends and chats.</p></div>
@@ -39,30 +40,53 @@ export function DiscoverDirectory({ controller }: { controller: DirectoryControl
           {state.error && <p role="alert" className="border border-red-700 bg-[#fff0f0] p-2 text-black">{state.error}</p>}
           {state.notice && <p role="status">{state.notice}</p>}
           {!state.ready && !state.busy && <Button95 onClick={() => { void controller.load(); }}>Try again</Button95>}
-          <label className="flex flex-col gap-1 font-bold">Search people<input className="min-h-[44px] w-full bg-white px-3 font-normal text-black" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, handle or interest" disabled={!state.ready} /></label>
-          {state.busy && <p role="status">Working...</p>}
           {state.ready && state.incoming.length > 0 && (
-            <section className="flex flex-col gap-2 border border-[var(--w95-muted)] p-2" aria-label="Incoming requests">
+            // Instagram's "Follow requests" strip: pinned above search so a request is never missed.
+            <section className="flex flex-col gap-2 border-2 border-[#3797f0] bg-white p-2" aria-label="Incoming requests">
               <p className="font-bold">{state.incoming.length} {state.incoming.length === 1 ? "person wants" : "people want"} to connect with you</p>
-              {state.incoming.map((id) => (
-                <div key={id} className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1 break-all">{state.cards.find((card) => card.id === id)?.name ?? "Someone on Discover"}</span>
-                  <Button95 disabled={state.busy} onClick={() => { void controller.accept(id); }}>Accept</Button95>
-                  <Button95 disabled={state.busy} onClick={() => { void controller.decline(id); }}>Decline</Button95>
-                  <Button95 disabled={state.busy} onClick={() => { void controller.block(id); }}>Block</Button95>
-                </div>
-              ))}
-              <p className="text-[12px] text-[var(--w95-muted)]">Accepting shares your connect with them and imports theirs. Nothing is shared until you accept.</p>
+              {state.incoming.map((id) => {
+                const name = state.cards.find((card) => card.id === id)?.name ?? "Someone on Discover";
+                return (
+                  <div key={id} className="flex flex-wrap items-center gap-2">
+                    <PersonCircle id={id} name={name} authorId={null} size={36} />
+                    <span className="min-w-0 flex-1 break-all font-bold">{name}</span>
+                    <Button95 disabled={state.busy} onClick={() => { void controller.accept(id); }}>Accept</Button95>
+                    <Button95 disabled={state.busy} onClick={() => { void controller.decline(id); }}>Decline</Button95>
+                    <Button95 disabled={state.busy} onClick={() => { void controller.block(id); }}>Block</Button95>
+                  </div>
+                );
+              })}
+              <p className="text-[12px] text-[var(--w95-muted)]">Accepting shares your connect with them and imports theirs. Nothing is shared until you accept. Then say hi from <Link to="/messages" className="underline">Messages</Link>.</p>
             </section>
           )}
+          <label className="flex flex-col gap-1 font-bold"><span className="sr-only">Search people</span><input aria-label="Search people" className="min-h-[44px] w-full rounded-full bg-white px-4 font-normal text-black" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="🔍 Search name, handle or interest" disabled={!state.ready} /></label>
+          {state.busy && <p role="status">Working...</p>}
           {state.ready && <p>{cards.length} {cards.length === 1 ? "person" : "people"}{query.trim() ? " found" : " to discover"}</p>}
           {state.ready && cards.length === 0 && <p>No people match. Try a different name or interest.</p>}
-          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="People to discover">
-            {cards.map((card) => <li key={card.id} className="flex min-w-0 flex-col gap-2 border border-[var(--w95-muted)] bg-white p-3">
-              <div className="flex items-center gap-3"><span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center bg-[#dcd3ef] text-lg font-bold text-black">{card.name.slice(0, 1)}</span><div className="min-w-0 break-words"><h2 className="font-bold">{card.name}</h2><p>@{card.handle}</p></div></div>
-              <p className="min-h-9 break-words">{card.bio || "No bio yet."}</p>
-              <Button95 onClick={() => setSelected(card)}>View {card.name}</Button95>
-            </li>)}
+          {state.ready && <p className="text-[12px] text-[var(--w95-muted)]">Connect sends a request, not a message. No chat opens until both people agree.</p>}
+          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" aria-label="People to discover">
+            {cards.map((card) => {
+              const requested = state.requested.includes(card.id);
+              return <li key={card.id} className="flex min-w-0 flex-col items-center gap-2 border border-[var(--w95-muted)] bg-white p-3 text-center">
+                {/* Tapping the avatar or name opens the card, like tapping a profile in Explore. */}
+                <button type="button" className="flex flex-col items-center gap-1" onClick={() => setSelected(card)} aria-label={`View ${card.name}`}>
+                  <PersonCircle id={card.id} name={card.name} authorId={null} size={64} />
+                  <span className="font-bold break-words">{card.name}</span>
+                  <span className="text-[var(--w95-muted)]">@{card.handle}</span>
+                </button>
+                <p className="line-clamp-2 min-h-9 break-words">{card.bio || "No bio yet."}</p>
+                {/* One tap sends the request straight from the grid - no detour through the profile sheet. */}
+                <button
+                  type="button"
+                  className={`min-h-[36px] w-full rounded-lg px-3 font-bold ${requested ? "bg-[#efefef] text-black" : "bg-[#3797f0] text-white"} disabled:opacity-60`}
+                  disabled={state.busy || requested}
+                  onClick={() => { void controller.request(card.id); }}
+                  aria-label={requested ? `Request sent to ${card.name}` : `Connect with ${card.name}`}
+                >
+                  {requested ? "Requested" : "Connect"}
+                </button>
+              </li>;
+            })}
           </ul>
           {state.ready && state.blocked.length > 0 && (
             <details className="border border-[var(--w95-muted)] p-2">
@@ -79,7 +103,7 @@ export function DiscoverDirectory({ controller }: { controller: DirectoryControl
         </div>
       </Window>
       {selected && <Window title={`About ${selected.name}`}><section aria-label={`Profile for ${selected.name}`} className="flex flex-col gap-3">
-        <h2 className="text-base font-bold">{selected.name} <span className="text-[12px] font-normal">@{selected.handle}</span></h2><p className="break-words">{selected.bio || "No bio yet."}</p><p>Adding sends a request, not a message. No chat opens until both people agree.</p>
+        <div className="flex items-center gap-3"><PersonCircle id={selected.id} name={selected.name} authorId={null} size={64} /><h2 className="text-base font-bold">{selected.name} <span className="block text-[12px] font-normal">@{selected.handle}</span></h2></div><p className="break-words">{selected.bio || "No bio yet."}</p><p>Adding sends a request, not a message. No chat opens until both people agree.</p>
         <div className="flex flex-wrap gap-2"><Button95 disabled={state.busy || state.requested.includes(selected.id)} onClick={() => { void controller.request(selected.id); }}>{state.requested.includes(selected.id) ? "Request sent" : `Add ${selected.name}`}</Button95><Button95 onClick={() => setSelected(null)}>Close profile</Button95><Button95 disabled={state.busy} onClick={() => { const id = selected.id; void controller.block(id).then(() => { if (controller.snapshot().blocked.some((p) => p.id === id)) setSelected(null); }); }}>Block {selected.name}</Button95></div>
         <p className="text-[var(--w95-muted)]">Blocking hides their card and refuses their requests on this device. It does not remove an existing friend or chat.</p>
       </section></Window>}

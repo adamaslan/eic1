@@ -103,6 +103,9 @@ async function listAllMessages(vault: UnlockedVault): Promise<ChatMessage[]> {
   return out;
 }
 
+/** Every readable chat record in one vault pass. The inbox summarizes all threads from this. */
+export const listAllChatMessages = listAllMessages;
+
 export async function listChatThread(vault: UnlockedVault, threadAuthorId: string): Promise<ChatMessage[]> {
   const messages = (await listAllMessages(vault)).filter((m) => m.threadAuthorId === threadAuthorId);
   return messages.sort((a, b) => (a.sentAt === b.sentAt ? a.id.localeCompare(b.id) : a.sentAt.localeCompare(b.sentAt)));

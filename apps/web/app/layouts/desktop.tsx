@@ -12,12 +12,15 @@ import { useSessionStore } from "~/platform/session";
 import { useThemeStore } from "~/platform/theme-store";
 import type { StartItem } from "~/ui95/StartMenu";
 import { RELAY_APPLIED_EVENT, startRelayBackground } from "~/platform/relay-background";
+import { useInbox } from "~/platform/use-inbox";
 
 const TABS = [
   { id: "home", label: "Home" },
   { id: "feed", label: "Feed" },
   { id: "market", label: "Market" },
   { id: "compose", label: "+ Post" },
+  { id: "messages", label: "Messages" },
+  { id: "discover", label: "Discover" },
   { id: "draw", label: "Paint" },
   { id: "tools", label: "Tools" },
   { id: "connections", label: "Connections" },
@@ -33,6 +36,7 @@ const START_ITEMS: StartItem[] = [
   { to: "/tools/journal", label: "Journal", icon: "📓" },
   { to: "/tools/music", label: "Music", icon: "🎵" },
   { to: "/tools/calendar", label: "Calendar", icon: "📅" },
+  { to: "/messages", label: "Messages", icon: "💬" },
   { to: "/connections", label: "Friends", icon: "💌" },
   { to: "/discover", label: "Discover", icon: "🔎" },
   { to: "/profile", label: "My profile", icon: "😎" },
@@ -47,6 +51,8 @@ export default function DesktopLayout() {
   const { pathname, search, hash } = useLocation();
   const now = useClock();
   const graphEnabled = useFeatureEnabled(vault, "graph");
+  // Unread conversations for the Messages tab badge, the way Direct shows a count on its icon.
+  const unreadThreads = useInbox(vault)?.filter((entry) => entry.unread > 0).length ?? 0;
   const tabs = TABS.filter((tab) => (tab.id === "graph" ? graphEnabled : true));
   const party = useThemeStore((state) => state.theme.motion === "party");
   const transitionStyle = useThemeStore((state) => state.theme.transition);
@@ -88,6 +94,12 @@ export default function DesktopLayout() {
         ? "draw"
       : pathname.startsWith("/tools")
         ? "tools"
+      : pathname.startsWith("/messages") || pathname.startsWith("/chat/")
+        ? "messages"
+      : pathname.startsWith("/discover")
+        ? "discover"
+      : pathname.startsWith("/profile") || pathname.startsWith("/stickers")
+        ? "profile"
       : pathname.startsWith("/connections")
         ? "connections"
         : pathname.startsWith("/graph")
@@ -97,6 +109,7 @@ export default function DesktopLayout() {
           : "feed";
   const clock = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const sectionTitle = pathname.startsWith("/chat/") ? "Chat"
+    : pathname.startsWith("/messages") ? "Messages"
     : pathname.startsWith("/profile") ? "Profile"
     : pathname.startsWith("/stickers") ? "Avatar stickers"
     : TABS.find((tab) => tab.id === active)?.label ?? "Feed";
@@ -115,6 +128,7 @@ export default function DesktopLayout() {
             ["/tools/journal", "📓", "Journal"],
             ["/draw", "🖌️", "Paint"],
             ["/tools/music", "🎵", "Music"],
+            ["/messages", "💬", "Messages"],
             ["/connections", "💌", "Friends"],
           ].map(([to, glyph, label]) => (
             <Link key={to} to={to} tabIndex={-1} className="flex w-16 flex-col items-center text-center text-[11px] text-white [text-shadow:1px_1px_0_#000]">
@@ -138,6 +152,11 @@ export default function DesktopLayout() {
                   className={`block min-h-[44px] bg-[var(--w95-face)] px-3 py-1 text-[12px] whitespace-nowrap text-[var(--w95-ink)] sm:min-h-0 ${tab.id === active ? "translate-x-px translate-y-px font-bold" : ""}`}
                 >
                   {tab.label}
+                  {tab.id === "messages" && unreadThreads > 0 && (
+                    <span className="ml-1 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#ff3040] px-1 text-[11px] font-bold leading-[18px] text-white" aria-label={`${unreadThreads} unread conversation${unreadThreads === 1 ? "" : "s"}`}>
+                      {unreadThreads}
+                    </span>
+                  )}
                 </Link>
               </Bevel>
               {tab.id === active && (
