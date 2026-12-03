@@ -16,6 +16,7 @@ export * from "./chat-draft";
 export * from "./discover-blocks";
 export * from "./share-link";
 export * from "./chat-link";
+export * from "./connect-email";
 export * from "./palette-png";
 export * from "./feed";
 export * from "./sync";
