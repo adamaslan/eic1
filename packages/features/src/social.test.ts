@@ -14,8 +14,10 @@ import {
   loadSettings,
   normalizeKeywords,
   removeConnection,
+  saveHandle,
   saveSettings,
   saveSettingsFields,
+  suggestHandle,
   selectPicks,
   setConnectionHidden,
   toggleLike,
@@ -370,5 +372,27 @@ describe("saveSettingsFields", () => {
     await saveSettings(vault, defaultSettings());
     const saved = await saveSettingsFields(vault, { keywords: ["  Tea ", "TEA", "", "books"] });
     expect(saved.keywords).toEqual(["tea", "books"]);
+  });
+});
+
+describe("one-step joining: handle from the connect dialog", () => {
+  it("suggests a short lowercase starter handle and never a blank one", () => {
+    expect(suggestHandle(() => 0)).toBe("friend-0000");
+    expect(suggestHandle(() => 0.999999)).toMatch(/^friend-[0-9a-z]{4}$/);
+    expect(suggestHandle()).toMatch(/^friend-[0-9a-z]{4}$/);
+  });
+
+  it("saves a trimmed handle and assigns an author id in one step", async () => {
+    const vault = await open();
+    const saved = await saveHandle(vault, "  fynn-friend  ", () => "author-1");
+    expect(saved.handle).toBe("fynn-friend");
+    expect(saved.authorId).toBe("author-1");
+    expect((await loadSettings(vault)).handle).toBe("fynn-friend");
+  });
+
+  it("refuses a blank handle without writing anything", async () => {
+    const vault = await open();
+    await expect(saveHandle(vault, "   ", () => "author-2")).rejects.toThrow("Enter a handle.");
+    expect((await loadSettings(vault)).authorId ?? null).toBeNull();
   });
 });
