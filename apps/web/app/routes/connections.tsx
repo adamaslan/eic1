@@ -5,6 +5,7 @@ import { AppError, HANDLE_MAX, timeAgo, type Connection } from "@veil/core";
 import {
   KeyRotationError,
   MAX_SHARE_FILE_BYTES,
+  buildConnectEmail,
   buildConnectLink,
   configureRelayFeed, loadSettings,
   buildChatInviteBundle,
@@ -98,6 +99,7 @@ export default function Connections() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pasted, setPasted] = useState("");
+  const [friendEmail, setFriendEmail] = useState("");
   const [unread, setUnread] = useState<Record<string, number>>({});
 
   useEffect(() => {
@@ -165,15 +167,31 @@ export default function Connections() {
     });
   }
 
+  /** Shared by the text and email buttons, so both send the identical signed card. */
+  async function prepareConnectLink(unlocked: NonNullable<typeof vault>): Promise<string> {
+    const endpoint = import.meta.env.VITE_EIC_RELAY_ENDPOINT as string | undefined;
+    // Prepare the signed feed before sharing the card. Never replace an external feed.
+    // Refresh the cached settings afterwards: configureRelayFeed writes feedUrl, and a
+    // settings action built from the stale cached snapshot would overwrite it.
+    if (endpoint && !(await loadSettings(unlocked)).feedUrl) { await configureRelayFeed(unlocked, endpoint); social.refresh(); }
+    return buildConnectLink(unlocked, `${window.location.origin}/`, new Date());
+  }
+
+  function emailConnectLink(event: FormEvent) {
+    event.preventDefault();
+    void run(async () => {
+      if (!vault || !social.settingsReady || !settings.handle) return "";
+      const link = await prepareConnectLink(vault);
+      const { href } = buildConnectEmail({ link, handle: settings.handle, to: friendEmail });
+      window.location.href = href;
+      return "Your email app should open with the connect link ready to send. Nothing opened? Use Text my connect link to copy it instead.";
+    });
+  }
+
   function copyConnectLink() {
     void run(async () => {
       if (!vault || !social.settingsReady) return "";
-      const endpoint = import.meta.env.VITE_EIC_RELAY_ENDPOINT as string | undefined;
-      // Prepare the signed feed before sharing the card. Never replace an external feed.
-      // Refresh the cached settings afterwards: configureRelayFeed writes feedUrl, and a
-      // settings action built from the stale cached snapshot would overwrite it.
-      if (endpoint && !(await loadSettings(vault)).feedUrl) { await configureRelayFeed(vault, endpoint); social.refresh(); }
-      const link = await buildConnectLink(vault, `${window.location.origin}/`, new Date());
+      const link = await prepareConnectLink(vault);
       const text = `eic 💌 ${link}`;
       if (typeof navigator.share === "function") {
         try {
@@ -394,7 +412,19 @@ export default function Connections() {
           <div className="flex flex-wrap items-center gap-2">
             <Button95 onClick={copyConnectLink} disabled={busy || !social.settingsReady || !settings.handle}>Text my connect link</Button95>
           </div>
-          <p className="text-[var(--w95-muted)]">Send your link to a friend. Their link opens your conversation.</p>
+          <form onSubmit={emailConnectLink} className="flex flex-wrap items-center gap-1">
+            <input
+              type="email"
+              className={`${inputClass} min-w-0 flex-1`}
+              value={friendEmail}
+              onChange={(e) => setFriendEmail(e.target.value)}
+              placeholder="friend@example.com (optional)"
+              aria-label="Friend's email address"
+              autoComplete="email"
+            />
+            <Button95 type="submit" disabled={busy || !social.settingsReady || !settings.handle}>Email my connect link</Button95>
+          </form>
+          <p className="text-[var(--w95-muted)]">Send your link to a friend by text or email. Their link opens your conversation.</p>
           <details>
             <summary className="cursor-pointer text-[var(--w95-muted)]">Older imports and exports</summary>
             <div className="mt-2 flex flex-col gap-2">
