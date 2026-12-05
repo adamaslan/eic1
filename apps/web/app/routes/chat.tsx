@@ -1,4 +1,4 @@
-import { Avatar } from "~/components/avatar";
+import { PersonCircle } from "~/components/person-circle";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { AppError, timeAgo } from "@veil/core";
@@ -14,6 +14,8 @@ import {
   loadChatDraft,
   saveChatDraft,
   outboundStatus,
+  chatBubbles,
+  dayLabel,
   type ChatMessage,
 } from "@veil/features";
 import type { Route } from "./+types/chat";
@@ -80,17 +82,30 @@ export function ChatThreadView({
   relay?: { notice: string | null; onRetry: () => void; onCheck: () => void };
   /** Newest sent message the relay committed. Drives queued / accepted; delivered comes from the receipt. */
 }) {
+  const endRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  const count = messages?.length ?? 0;
+  // Direct opens at the newest message and follows new ones in.
+  useEffect(() => { endRef.current?.scrollIntoView?.({ block: "end" }); }, [count]);
+  const addEmoji = (emoji: string) => { onDraft(`${draft}${emoji}`); boxRef.current?.focus(); };
+  const now = new Date();
   return (
-    <div className="flex flex-col gap-3">
+    <div className="mx-auto flex w-full max-w-[640px] flex-col gap-3">
       <Window title={`Chat with @${handle}`}>
-        {authorId && <div className="flex items-center gap-2"><Avatar authorId={authorId} label={`${handle}'s avatar`} />@{handle}</div>}
+        <div className="-mx-1 -mt-1 mb-2 flex items-center gap-2 border-b border-[var(--w95-muted)] bg-white px-2 py-2">
+          <Link to="/messages" className="flex min-h-[40px] min-w-[32px] items-center justify-center text-[20px] leading-none no-underline" aria-label="Back to messages">‹</Link>
+          {authorId ? (
+            <Link to={`/profile/${authorId}`} className="flex min-w-0 flex-1 items-center gap-2 no-underline" aria-label={`View @${handle}'s profile`}>
+              <PersonCircle id={authorId} name={handle} authorId={authorId} size={36} />
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-[13px] font-bold">@{handle}</span>
+                <span className="text-[11px] text-[var(--w95-muted)]">{verified ? "Tap to view profile" : "Read-only until upgraded"}</span>
+              </span>
+            </Link>
+          ) : <span className="flex-1 text-[13px] font-bold">@{handle}</span>}
+        </div>
         <div className="flex flex-col gap-2 text-[12px]">
-          {relay ? (
-            // Short legend only; the full privacy text lives once, in "Privacy and delivery details" below.
-            <p className="text-[var(--w95-muted)]">
-              ⏳ Saved on this device · ✓ Sent to relay · ✓✓ Delivered to @{handle}
-            </p>
-          ) : (
+          {!relay && (
             <>
               <p className="bg-[#ffffe1] px-1.5 py-1">
                 Messages are sealed for @{handle} and live in your vault - chat is offline-first, and everything you see
@@ -124,47 +139,81 @@ export function ChatThreadView({
           {messages === null ? (
             <p>Loading…</p>
           ) : messages.length === 0 ? (
-            <p>{verified ? "No messages yet. Say hi - the first one is on you." : "No messages yet."}</p>
+            <div className="flex flex-col items-center gap-2 py-6 text-center">
+              {authorId && <PersonCircle id={authorId} name={handle} authorId={authorId} size={72} />}
+              <p className="text-[14px] font-bold">@{handle}</p>
+              <p>{verified ? "No messages yet. Say hi - the first one is on you." : "No messages yet."}</p>
+              {verified && <button type="button" className="rounded-full bg-[var(--w95-title-a)] px-4 py-2 font-bold text-white" onClick={() => addEmoji("👋")}>👋 Wave</button>}
+            </div>
           ) : (
-            <ul className="flex flex-col gap-1">
-              {messages.map((message) => (
-                <li
-                  key={message.id}
-                  className={`flex flex-col bg-white px-1.5 py-1 ${message.direction === "out" ? "items-end" : "items-start"}`}
-                >
-                  <span className="inline-flex items-center gap-1 font-bold">{(message.direction === "out" || authorId) && <Avatar authorId={message.direction === "out" ? undefined : authorId} label={message.direction === "out" ? "Your avatar" : `${handle}'s avatar`} />}{message.direction === "out" ? "You" : `@${handle}`}</span>
-                  <span className="whitespace-pre-wrap break-words">{message.body}</span>
-                  <span className="text-[var(--w95-muted)]">
-                    {timeAgo(message.sentAt, new Date())} ago
-                    {message.direction === "out" && <> · <span role="status" aria-label={`Message status: ${DELIVERY_LABEL[outboundStatus(message)]}`}>{DELIVERY_LABEL[outboundStatus(message)]}</span></>}
-                  </span>
-                </li>
-              ))}
+            <ul className="flex flex-col" aria-label="Messages">
+              {chatBubbles(messages).map(({ message, dayStart, continues }) => {
+                const out = message.direction === "out";
+                return (
+                  <li key={message.id} className={`flex flex-col ${out ? "items-end" : "items-start"} ${continues ? "mt-0.5" : "mt-2"}`}>
+                    {dayStart && <span className="my-2 self-center text-[11px] text-[var(--w95-muted)]">{dayLabel(message.sentAt, now)}</span>}
+                    <span className={`flex max-w-[85%] items-end gap-1.5 ${out ? "flex-row-reverse" : ""}`}>
+                      {!out && authorId && (continues ? <span className="w-7 shrink-0" aria-hidden="true" /> : <PersonCircle id={authorId} name={handle} authorId={authorId} size={28} />)}
+                      {/* Speaker name for screen readers sits beside the bubble, so the bubble's text is exactly the message. */}
+                      <span className="sr-only">{out ? "You" : `@${handle}`}:</span>
+                      <span className={`whitespace-pre-wrap break-words rounded-[18px] px-3 py-2 text-[13px] ${out ? "bg-[#3797f0] text-white" : "bg-white text-black"}`}>{message.body}</span>
+                    </span>
+                    <span className={`px-1 text-[10px] text-[var(--w95-muted)] ${!out && authorId ? "pl-9" : ""}`}>
+                      {timeAgo(message.sentAt, now)} ago
+                      {out && <> · <span role="status" aria-label={`Message status: ${DELIVERY_LABEL[outboundStatus(message)]}`}>{DELIVERY_LABEL[outboundStatus(message)]}</span></>}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
+          <div ref={endRef} />
         </div>
       </Window>
 
+      <div className="sticky bottom-0 z-10">
       <Window title="Send a message">
         <form onSubmit={onSend} className="flex flex-col gap-2 text-[12px]">
-          <textarea
-            className={inputClass}
-            rows={3}
-            value={draft}
-            maxLength={CHAT_BODY_MAX}
-            onChange={(event) => onDraft(event.target.value)}
-            aria-label="Message"
-            placeholder={verified ? `Write to @${handle}` : "Chat needs a verified connection"}
-          />
-          <div className="flex items-center gap-2">
+          <div className="flex items-end gap-2 rounded-[22px] bg-white px-3 py-1.5">
+            <textarea
+              ref={boxRef}
+              className="max-h-32 min-h-[32px] flex-1 resize-none bg-transparent py-1.5 text-[13px] text-[var(--w95-ink)] outline-none"
+              rows={Math.min(5, Math.max(1, draft.split("\n").length))}
+              value={draft}
+              maxLength={CHAT_BODY_MAX}
+              onChange={(event) => onDraft(event.target.value)}
+              onKeyDown={(event) => {
+                // Enter sends, Shift+Enter is a new line - the Direct composer's shortcut. IME composition never sends.
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                if (!busy && verified && draft.trim()) event.currentTarget.form?.requestSubmit();
+              }}
+              aria-label="Message"
+              placeholder={verified ? `Message @${handle}…` : "Chat needs a verified connection"}
+              enterKeyHint="send"
+            />
+            {!draft.trim() && verified && (
+              <span className="flex gap-1 pb-1">
+                {["❤️", "😂", "🔥"].map((emoji) => (
+                  <button key={emoji} type="button" className="text-[18px] leading-none" onClick={() => addEmoji(emoji)} aria-label={`Add ${emoji}`}>{emoji}</button>
+                ))}
+              </span>
+            )}
             <Button95 type="submit" disabled={busy || !verified || !draft.trim()}>
               Send
             </Button95>
+          </div>
+          {draft.length > CHAT_BODY_MAX - 200 && (
             <span className="text-[var(--w95-muted)]">
               {draft.length}/{CHAT_BODY_MAX}
             </span>
-          </div>
+          )}
           {relay?.notice && <p role="status" className="break-words">{relay.notice}</p>}
+          {relay && (
+            <p className="text-[10px] text-[var(--w95-muted)]">
+              ⏳ Saved on this device · ✓ Sent to relay · ✓✓ Delivered to @{handle}
+            </p>
+          )}
           {relay && (
             <details>
               <summary className="cursor-pointer text-[var(--w95-muted)]">Relay options</summary>
@@ -192,6 +241,7 @@ export function ChatThreadView({
           )}
         </form>
       </Window>
+      </div>
     </div>
   );
 }
@@ -423,10 +473,13 @@ export default function Chat({ params }: Route.ComponentProps) {
   async function send(event: FormEvent) {
     event.preventDefault();
     if (!vault || !connection) return;
+    // Enter-to-send makes it easy to start typing the next message while this one saves:
+    // only the text that was actually sent is cleared afterwards, never what came after it.
+    const sentBody = draft;
     setBusy(true);
     setError(null);
     try {
-      await sendChatMessage(vault, connection, draft, { newId: newItemId, now: () => new Date() });
+      await sendChatMessage(vault, connection, sentBody, { newId: newItemId, now: () => new Date() });
     } catch (caught) {
       // Send transaction failed: the draft is untouched, so "still in the box" stays true.
       // AppError messages are user-written; anything else is logged for diagnosis.
@@ -439,7 +492,8 @@ export default function Chat({ params }: Route.ComponentProps) {
     // Drop the saved draft now, not after the debounce, so a quick reload cannot bring back text that was sent.
     draftPendingRef.current = null;
     await writeDraft(connection.id, "");
-    setDraft("");
+    // Anything typed during the save is re-saved by the debounced draft effect on the next change.
+    setDraft((current) => (current === sentBody ? "" : current));
     try {
       setMessages(await listChatThread(vault, connection.id));
     } catch (caught) {
