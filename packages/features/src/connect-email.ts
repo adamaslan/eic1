@@ -5,7 +5,7 @@ export const MAX_MAILTO_LENGTH = 2000;
 
 // Deliberately loose: the mail app does the real validation. This only rejects input that
 // could not be one address (spaces, commas, missing parts) so a typo fails here, visibly.
-const EMAIL_PATTERN = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
+const EMAIL_PATTERN = /^[^\s@,;:<>"?&#%\\]+@[^\s@,;:<>"?&#%\\]+\.[^\s@,;:<>"?&#%\\]+$/;
 
 export type ConnectEmail = { subject: string; body: string; href: string };
 
