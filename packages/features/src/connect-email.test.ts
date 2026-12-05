@@ -28,7 +28,7 @@ describe("buildConnectEmail", () => {
   });
 
   it("rejects input that cannot be a single address, including header injection attempts", () => {
-    for (const to of ["not-an-email", "a@b", "a@b.com, c@d.com", "a@b.com?cc=evil@x.com", "a b@c.com", "a@b.com\nBcc: x@y.com"]) {
+    for (const to of ["not-an-email", "a@b", "a@b.com, c@d.com", "a@b.com?cc=evil@x.com", "a b@c.com", "Bcc:amy@example.com", "a@b.com&cc=x@y.com", "a@b.com\nBcc: x@y.com"]) {
       expect(() => buildConnectEmail({ link: LINK, handle: "bob", to }), to).toThrow(AppError);
     }
   });
