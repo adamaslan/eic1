@@ -8,7 +8,7 @@ import {
   ScrollRestoration,
   useNavigate,
 } from "react-router";
-import { AppError } from "@veil/core";
+import { AppError, HANDLE_MAX } from "@veil/core";
 import {
   KeyRotationError,
   CONNECT_LINK_PREFIX,
@@ -18,6 +18,8 @@ import {
   enrollWithRelayInvite,
   importShareBundle,
   loadSettings,
+  saveHandle,
+  suggestHandle,
   parseShareBundle,
   peekConnectCardAuthor,
   peekConnectCardHandle,
@@ -236,6 +238,10 @@ function PendingLinkHandler({ vault }: { vault: ReturnType<typeof useSessionStor
   // Set when the card's key differs from the saved verified key: replacing needs its own
   // explicit confirmation, never a side effect of one Import click.
   const [rotationPending, setRotationPending] = useState(false);
+  // A connect link from someone with no handle yet: the dialog asks for one inline (prefilled),
+  // so the link finishes in one place instead of bouncing the person to Connections and back.
+  const [needsHandle, setNeedsHandle] = useState(false);
+  const [handleDraft, setHandleDraft] = useState("");
 
   useEffect(() => {
     if (!vault) return;
@@ -318,6 +324,8 @@ function PendingLinkHandler({ vault }: { vault: ReturnType<typeof useSessionStor
             setMessage("That is your own connect link - text it to a friend, not yourself.");
             return;
           }
+          setNeedsHandle(!settings.handle || !settings.authorId);
+          setHandleDraft((current) => current || suggestHandle());
         }
         setPending((current) => current ?? link);
         // A fresh link supersedes any error the previous attempt showed.
@@ -422,7 +430,12 @@ function PendingLinkHandler({ vault }: { vault: ReturnType<typeof useSessionStor
     if (!vault || pending?.kind !== "connect") return;
     setBusy(true);
     try {
-      const settings = await loadSettings(vault);
+      // Handle first, inside this same tap: importConnectCard needs an author id and handle.
+      let settings = await loadSettings(vault);
+      if (!settings.handle || !settings.authorId) {
+        settings = await saveHandle(vault, handleDraft, newItemId);
+        setNeedsHandle(false);
+      }
       const result = await importConnectCard(vault, pending.text, { settings, newId: newItemId, now: new Date() });
       // Vouched relay enrollment: the friend's invite admits this vault's key so chat works
       // without any setup step. Best effort - the connection is saved either way, and an
@@ -504,8 +517,20 @@ function PendingLinkHandler({ vault }: { vault: ReturnType<typeof useSessionStor
                 </div>
               )}
               <p>Add {connectHandle ? `@${connectHandle}` : "them"} as a connection and open your chat?</p>
+              {needsHandle && (
+                <label className="flex flex-col gap-1">
+                  <span>Your handle - they will see this. You can change it later in Connections.</span>
+                  <input
+                    className="w-full bg-white px-1.5 py-1 text-[12px] text-[var(--w95-ink)] outline-none"
+                    value={handleDraft}
+                    maxLength={HANDLE_MAX}
+                    onChange={(event) => setHandleDraft(event.target.value)}
+                    aria-label="Handle"
+                  />
+                </label>
+              )}
               <div className="flex gap-1">
-                <Button95 onClick={() => void doConnect()} disabled={busy}>Add and open chat</Button95>
+                <Button95 onClick={() => void doConnect()} disabled={busy || (needsHandle && handleDraft.trim() === "")}>Add and open chat</Button95>
                 <Button95 onClick={() => dismiss("connect")} disabled={busy}>Not now</Button95>
               </div>
             </div>
