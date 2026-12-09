@@ -146,6 +146,24 @@ export async function ensureAuthorId(vault: UnlockedVault, settings: Settings, n
 }
 
 /**
+ * Saves the handle from inside the connect dialog, so a new person never has to leave the
+ * link for the Connections page. Same rules as the Connections form: trimmed, non-empty, capped.
+ */
+export async function saveHandle(vault: UnlockedVault, rawHandle: string, newId: () => string): Promise<Settings> {
+  const clean = rawHandle.trim();
+  if (!clean) throw new AppError("Enter a handle.");
+  const settings = await loadSettings(vault);
+  const withId = await ensureAuthorId(vault, settings, newId);
+  return saveSettings(vault, { ...withId, handle: clean.slice(0, HANDLE_MAX) });
+}
+
+/** A starting handle for a new person: short, lowercase, and easy to change. `random` is injectable for tests. */
+export function suggestHandle(random: () => number = Math.random): string {
+  const suffix = Math.floor(random() * 36 ** 4).toString(36).padStart(4, "0");
+  return `friend-${suffix}`;
+}
+
+/**
  * Picks the listings that best match the user's categories and keywords, newest first among equals.
  * With no preferences, or when nothing matches, it falls back to the newest listings so the box is never empty.
  */
