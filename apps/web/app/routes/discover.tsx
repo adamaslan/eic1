@@ -10,14 +10,14 @@ import { Window } from "~/ui95/Window";
 // Real Discover: signed requests to the relay's directory action. Visibility is hidden by default and
 // only the owner's chosen fields are published (see DiscoverDirectory). Being listed never lets anyone
 // message you: a request must be accepted, and accepting is separate from chatting.
-/** The join check is only for people the relay does not know yet. Once Discover has loaded they are in, so it goes away. */
+/** Keep enrollment available after a reachable but unconfirmed read, never while the relay is unreachable. */
 function JoinGate({ controller, children }: { controller: DirectoryController | null; children: React.ReactNode }) {
-  const ready = useSyncExternalStore(
+  const loadStatus = useSyncExternalStore(
     (listener) => (controller ? controller.subscribe(listener) : () => {}),
-    () => controller?.snapshot().ready ?? false,
-    () => false,
+    () => controller?.snapshot().loadStatus ?? "idle",
+    () => "idle",
   );
-  return ready ? null : <>{children}</>;
+  return loadStatus === "unconfirmed" ? <>{children}</> : null;
 }
 
 export default function DiscoverRoute() {
