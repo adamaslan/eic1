@@ -180,6 +180,8 @@ async function noHorizontalOverflow(p: Person) {
 
 async function join(p: Person) {
   await goto(p.page, '/discover');
+  await expect(p.page.getByRole('button', { name: 'Join', exact: true })).toHaveCount(0);
+  await p.page.getByRole('button', { name: 'Join with this vault' }).click();
   await expect(p.page.getByRole('button', { name: 'Join', exact: true })).toBeEnabled();
   await p.page.getByRole('button', { name: 'Join', exact: true }).click();
   // Joined people do not keep a Join panel: it goes away once Discover has loaded.
@@ -436,6 +438,20 @@ test('Discover relay outage keeps visibility unconfirmed with read-only recovery
     await expect(p.page.getByText('You are in Discover')).toBeVisible();
     await expect(p.page.getByRole('button', { name: 'Hide me from Discover' })).toBeEnabled();
     expect(fx.control.directoryActions.slice(before)).toEqual(['read']);
+
+    // The relay commits the hide, but its reply is lost. Never repeat the write to find out.
+    fx.control.dropResponseFor = 'directory';
+    const beforeHide = fx.control.directoryActions.length;
+    await p.page.getByRole('button', { name: 'Hide me from Discover' }).click();
+    await expect(p.page.getByText('Visibility not confirmed')).toBeVisible();
+    await expect(p.page.getByText('Your listed card:', { exact: false })).toHaveCount(0);
+    await expect(p.page.getByRole('button', { name: 'Hide me from Discover' })).toHaveCount(0);
+    await expect(p.page.getByRole('button', { name: 'Show me in Discover' })).toHaveCount(0);
+    await expect(p.page.getByRole('button', { name: 'Join with this vault' })).toHaveCount(0);
+    await snap(p, `discover-hide-unconfirmed-${width}`, width === 390);
+    await p.page.getByRole('button', { name: 'Check visibility' }).click();
+    await expect(p.page.getByText('You are hidden from Discover')).toBeVisible();
+    expect(fx.control.directoryActions.slice(beforeHide)).toEqual(['hide', 'read']);
     await p.context.close();
   }
 });
