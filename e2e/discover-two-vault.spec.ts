@@ -412,3 +412,30 @@ test('Discover to chat: two isolated vaults, honest states, privacy, recovery', 
   await carol.context.close();
   await alice.context.close(); await bob.context.close();
 });
+
+test('Discover relay outage keeps visibility unconfirmed with read-only recovery', async ({ browser }) => {
+  test.setTimeout(30000);
+  const fx = relayFixture(process.env.EIC_APP_ORIGIN ?? 'http://localhost:5173');
+  for (const width of [1280, 390]) {
+    const p = await person(browser, fx, `outage-${width}`, { width, height: 900 });
+    await join(p);
+    await list(p, `Synthetic ${width}`, 'Synthetic test card');
+    fx.control.offline = true;
+    const before = fx.control.directoryActions.length;
+    await goto(p.page, "/connections");
+    await expect(p.page.getByLabel("Handle")).toBeVisible();
+    await goto(p.page, '/discover');
+    await expect(p.page.getByText('Visibility not confirmed')).toBeVisible();
+    await expect(p.page.getByText(/Discover is unavailable, so we/)).toBeVisible();
+    await expect(p.page.getByRole('button', { name: 'Join', exact: true })).toHaveCount(0);
+    await expect(p.page.getByRole('button', { name: 'Hide me from Discover' })).toHaveCount(0);
+    await expect(p.page.getByRole('button', { name: 'Show me in Discover' })).toHaveCount(0);
+    await snap(p, `discover-outage-${width}`, width === 390);
+    fx.control.offline = false;
+    await p.page.getByRole('button', { name: 'Try again' }).click();
+    await expect(p.page.getByText('You are in Discover')).toBeVisible();
+    await expect(p.page.getByRole('button', { name: 'Hide me from Discover' })).toBeEnabled();
+    expect(fx.control.directoryActions.slice(before)).toEqual(['read']);
+    await p.context.close();
+  }
+});
