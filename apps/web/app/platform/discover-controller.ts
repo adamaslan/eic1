@@ -1,3 +1,5 @@
+import { DirectoryRelayUnavailableError } from "@veil/features";
+
 export type DirectoryCard = { id: string; name: string; handle: string; bio: string };
 export type PublicCardDraft = Omit<DirectoryCard, "id">;
 export type BlockedPerson = { id: string; name: string; handle: string };
@@ -14,7 +16,7 @@ export interface DirectoryAdapter {
   unblock(id: string): Promise<BlockedPerson[]>;
 }
 export type DirectoryState = {
-  visibility: "hidden" | "listed" | "unknown"; ready: boolean; busy: boolean; cards: DirectoryCard[]; ownCard: DirectoryCard | null;
+  visibility: "hidden" | "listed" | "unknown"; loadStatus: "idle" | "loading" | "ready" | "unavailable" | "unconfirmed"; ready: boolean; busy: boolean; cards: DirectoryCard[]; ownCard: DirectoryCard | null;
   requested: string[]; incoming: string[]; blocked: BlockedPerson[]; error: string; notice: string;
 };
 
@@ -36,7 +38,7 @@ export function searchCards(cards: DirectoryCard[], query: string): DirectoryCar
 
 // Talks only to the injected adapter. The adapter owns signing, sealing and imports.
 export class DirectoryController {
-  state: DirectoryState = { visibility: "unknown", ready: false, busy: false, cards: [], ownCard: null, requested: [], incoming: [], blocked: [], error: "", notice: "" };
+  state: DirectoryState = { visibility: "unknown", loadStatus: "idle", ready: false, busy: false, cards: [], ownCard: null, requested: [], incoming: [], blocked: [], error: "", notice: "" };
   private listeners = new Set<() => void>();
   constructor(private readonly adapter: DirectoryAdapter) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -44,12 +46,12 @@ export class DirectoryController {
   private update(patch: Partial<DirectoryState>) { this.state = { ...this.state, ...patch }; this.listeners.forEach((fn) => fn()); }
   async load() {
     if (this.state.busy) return;
-    this.update({ busy: true, error: "" });
+    this.update({ busy: true, error: "", notice: "", loadStatus: "loading" });
     try {
       const data = await this.adapter.read(); const ownCard = data.ownCard ? publicCard(data.ownCard) : null;
       const cards = data.cards.map(publicCard).filter((card) => card.id !== ownCard?.id);
-      this.update({ ready: true, ownCard, cards, incoming: data.incoming, blocked: data.blocked, visibility: ownCard ? "listed" : "hidden" });
-    } catch { this.update({ error: "Couldn't load Discover. Try again.", ready: false }); }
+      this.update({ ready: true, loadStatus: "ready", ownCard, cards, incoming: data.incoming, blocked: data.blocked, visibility: ownCard ? "listed" : "hidden" });
+    } catch (error) { this.update({ error: "Couldn't load Discover. Try again.", ready: false, loadStatus: error instanceof DirectoryRelayUnavailableError ? "unavailable" : "unconfirmed", visibility: "unknown", ownCard: null, cards: [], incoming: [] }); }
     finally { this.update({ busy: false }); }
   }
   async publish(draft: PublicCardDraft) {
