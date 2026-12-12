@@ -29,6 +29,19 @@ describe("endpoint-bound relay HTTP client", () => {
     await expect(send(Response.json({ cards: [], requests: [] }))).rejects.toThrow("Invalid directory response.");
     await expect(send(Response.json({ cards: [], requests: [], ownCard: null }))).resolves.toMatchObject({ ownCard: null });
   });
+  it("treats an interrupted directory response as unavailable, not malformed or rejected", async () => {
+    const send = (response: Response) => createRelayTransport("https://eic.example", async () => response).directory({});
+    let chunks = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (chunks++ === 0) controller.enqueue(new TextEncoder().encode('{"cards":['));
+        else controller.error(new DOMException("Connection interrupted", "AbortError"));
+      },
+    });
+    await expect(send(new Response(stream))).rejects.toBeInstanceOf(DirectoryRelayUnavailableError);
+    await expect(send(new Response('{"cards":['))).rejects.toBeInstanceOf(SyntaxError);
+    await expect(send(new Response(Uint8Array.of(0xff)))).rejects.not.toBeInstanceOf(DirectoryRelayUnavailableError);
+  });
   it("rejects oversized streamed replies and unexpected responses", async () => {
     for (const response of [new Response("x".repeat(2 * 1024 * 1024 + 1)), new Response("{}"), new Response("failed", { status: 503 })]) {
       await expect(createRelayTransport("https://eic.example", async () => response).read(request)).rejects.toThrow();
