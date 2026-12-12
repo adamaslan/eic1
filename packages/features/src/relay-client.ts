@@ -14,6 +14,9 @@ export function relayEndpoint(value: string): string {
   return url.href.replace(/\/+$/, "");
 }
 
+/** The directory could not reach a working relay. This does not say whether the vault is enrolled. */
+export class DirectoryRelayUnavailableError extends AppError {}
+
 /** Fixed endpoint, bounded bodies and deadlines. No redirects or ambient cookies. */
 export function createRelayTransport(endpoint: string, fetcher: typeof fetch = globalThis.fetch) {
   const base = relayEndpoint(endpoint);
@@ -23,7 +26,14 @@ export function createRelayTransport(endpoint: string, fetcher: typeof fetch = g
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const response = await fetcher(`${base}/${action}`, { method: "POST", credentials: "omit", redirect: "error", cache: "no-store", signal: controller.signal, headers: { "content-type": "application/json" }, body: encoded });
+      let response: Response;
+      try {
+        response = await fetcher(`${base}/${action}`, { method: "POST", credentials: "omit", redirect: "error", cache: "no-store", signal: controller.signal, headers: { "content-type": "application/json" }, body: encoded });
+      } catch (error) {
+        if (action === "directory") throw new DirectoryRelayUnavailableError("Discover relay could not be reached.");
+        throw error;
+      }
+      if (action === "directory" && response.status >= 500) throw new DirectoryRelayUnavailableError("Discover relay is unavailable.");
       if (!response.ok || !response.body) throw new AppError("Encrypted relay request failed. Your local messages are kept.");
       const reader = response.body.getReader();
       const decoder = new TextDecoder("utf-8", { fatal: true });
