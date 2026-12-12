@@ -95,6 +95,8 @@ describe("Discover connect: request, accept, then chat", () => {
     await bob.adapter.accept(alice.principal);
     expect((await listConnections(bob.vault)).map((c) => c.id)).toEqual(["alice-id"]);
     expect((await listConnections(alice.vault)).map((c) => c.id)).toEqual([]);
+    await alice.adapter.read({ statusOnly: true });
+    expect(await listConnections(alice.vault)).toEqual([]);
     await alice.adapter.read();
     expect((await listConnections(alice.vault)).map((c) => c.id)).toEqual(["bob-id"]);
     // A second read imports nothing new.
