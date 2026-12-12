@@ -44,7 +44,13 @@ export function createRelayTransport(endpoint: string, fetcher: typeof fetch = g
       let bytes = 0; let text = "";
       try {
         for (;;) {
-          const part = await reader.read(); if (part.done) break;
+          // The fetch can succeed at headers and lose the connection while streaming the body.
+          // Keep decoding/validation failures below separate from a failed transport read.
+          const part = await reader.read().catch((error: unknown) => {
+            if (action === "directory") throw new DirectoryRelayUnavailableError("Discover relay response was interrupted.");
+            throw error;
+          });
+          if (part.done) break;
           bytes += part.value.byteLength;
           if (bytes > 2 * 1024 * 1024) { await reader.cancel(); throw new AppError("Relay response is too large."); }
           text += decoder.decode(part.value, { stream: true });
