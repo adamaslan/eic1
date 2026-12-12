@@ -115,12 +115,30 @@ export async function attemptRelayOutbox(vault: UnlockedVault, transport: RelayO
   } catch { return { status: "pending", seq: state.seq }; }
 }
 
+const publications = new WeakMap<UnlockedVault, Promise<RelayOutboxResult>>();
+
 /** Send/Retry entry point: seal-or-reuse, attempt, and make sure the newest messages go out.
  * Messages saved while an older snapshot is still pending (offline sends) are not in that older
  * snapshot, so confirming it alone would report success while they never reach the relay. When a
  * reused pending snapshot confirms, immediately seal and send a fresh one. A failure of the second
  * attempt leaves it pending for the next explicit retry; nothing is cleared early. */
 export async function publishRelaySnapshot(vault: UnlockedVault, transport: RelayOutboxTransport, now: () => Date, opts: RelayOutboxOptions = {}): Promise<RelayOutboxResult> {
+  // Send and the automatic retry/receipt loop share this vault. Queue the whole
+  // transaction so neither prepares or clears the other's pending snapshot. Do
+  // not coalesce calls: a later Send may contain a message absent from the first.
+  // Cross-tab writers still use the durable compare-and-swap checks above.
+  const previous = publications.get(vault);
+  const next = (previous ? previous.catch(() => undefined) : Promise.resolve())
+    .then(() => publishNextSnapshot(vault, transport, now, opts));
+  publications.set(vault, next);
+  try {
+    return await next;
+  } finally {
+    if (publications.get(vault) === next) publications.delete(vault);
+  }
+}
+
+async function publishNextSnapshot(vault: UnlockedVault, transport: RelayOutboxTransport, now: () => Date, opts: RelayOutboxOptions): Promise<RelayOutboxResult> {
   const prepared = await prepareRelayOutbox(vault, now());
   const result = await attemptRelayOutbox(vault, transport, now(), opts);
   if (!prepared.reusedPending || result.status !== "confirmed") return result;

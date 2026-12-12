@@ -74,3 +74,49 @@ describe("accepted means this exact envelope was in the confirmed snapshot", () 
     expect(saved.pendingMembers.outbound).toHaveLength(1);
   });
 });
+
+describe("Send racing automatic relay publication", () => {
+  it("confirms concurrent sends without an outbox compare-and-swap error", async () => {
+    const { bob, aliceId } = await pair();
+    const alice = (await listConnections(bob))[0];
+    await sendChatMessage(bob, alice, "send while background retry starts", sameMs);
+    const transport = relay();
+    const results = await Promise.allSettled([
+      publishRelaySnapshot(bob, transport, () => NOW),
+      publishRelaySnapshot(bob, transport, () => NOW),
+    ]);
+    expect(results.map((result) => result.status)).toEqual(["fulfilled", "fulfilled"]);
+    for (const result of results) {
+      if (result.status === "fulfilled") expect(result.value.status).toBe("confirmed");
+    }
+    expect((await listChatThread(bob, aliceId)).map(outboundStatus)).toEqual(["accepted"]);
+  });
+
+  it("publishes a fresh snapshot for a send queued behind an in-flight snapshot", async () => {
+    const { bob, aliceId } = await pair();
+    const alice = (await listConnections(bob))[0];
+    await sendChatMessage(bob, alice, "older message", sameMs);
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const transport = relay();
+    const publish = transport.publish;
+    transport.publish = vi.fn(async (snapshot: { manifest: string }) => {
+      if (transport.publish.mock.calls.length === 1) {
+        started.resolve();
+        await resume.promise;
+      }
+      await publish(snapshot);
+    });
+    const first = publishRelaySnapshot(bob, transport, () => NOW);
+    await started.promise;
+    let second: ReturnType<typeof publishRelaySnapshot>;
+    try {
+      await sendChatMessage(bob, alice, "new message during publish", sameMs);
+      second = publishRelaySnapshot(bob, transport, () => NOW);
+    } finally { resume.resolve(); }
+    const results = await Promise.all([first, second!]);
+    expect(results.map((result) => result.status)).toEqual(["confirmed", "confirmed"]);
+    expect((await listChatThread(bob, aliceId)).map(outboundStatus)).toEqual(["accepted", "accepted"]);
+    expect(await hasUnacceptedOutbound(bob)).toBe(false);
+  });
+});

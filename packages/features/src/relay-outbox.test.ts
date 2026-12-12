@@ -94,6 +94,13 @@ describe("publishRelaySnapshot (shared by Send and Retry)", () => {
     expect(await publishRelaySnapshot(vault, transport as never, () => NOW)).toEqual({ status: "confirmed", seq: 1 });
     expect(transport.publish).toHaveBeenCalledTimes(1);
   });
+  it("a failed publication does not block the next queued send", async () => {
+    const vault = await fixture(); const transport = relay();
+    const failed = publishRelaySnapshot(vault, transport, () => { throw new Error("clock unavailable"); });
+    const next = publishRelaySnapshot(vault, transport, () => NOW);
+    await expect(failed).rejects.toThrow("clock unavailable");
+    await expect(next).resolves.toEqual({ status: "confirmed", seq: 1 });
+  });
   it("after an offline attempt, Retry confirms the old snapshot and then sends a fresh one", async () => {
     const vault = await fixture(); await prepareRelayOutbox(vault, NOW);
     await attemptRelayOutbox(vault, { publish: async () => { throw new Error("offline"); }, read: async () => { throw new Error("offline"); } }, NOW);
