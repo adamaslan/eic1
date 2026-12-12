@@ -1,3 +1,4 @@
+import { DirectoryRelayUnavailableError } from "@veil/features";
 import { describe, expect, it, vi } from "vitest";
 import { DirectoryController, publicCard, searchCards, type DirectoryAdapter, type DirectoryCard } from "./discover-controller";
 
@@ -10,6 +11,19 @@ describe("Discover local state, not a hosted directory", () => {
   it("starts unknown, then confirms hidden without publishing or touching messaging", async () => {
     const { model, adapter } = fixture(); expect(model.state.visibility).toBe("unknown"); await model.load();
     expect(model.state.visibility).toBe("hidden"); expect(adapter.publish).not.toHaveBeenCalled(); expect(adapter.request).not.toHaveBeenCalled();
+  });
+  it("separates a directory outage from a confirmed visibility change and recovers by read only", async () => {
+    const { model, adapter } = fixture({ ...card, id: "self" });
+    await model.load();
+    expect(model.state).toMatchObject({ loadStatus: "ready", visibility: "listed" });
+    vi.mocked(adapter.read).mockRejectedValueOnce(new DirectoryRelayUnavailableError("network unavailable"));
+    await model.load();
+    expect(model.state).toMatchObject({ loadStatus: "unavailable", ready: false, visibility: "unknown", ownCard: null, cards: [], incoming: [] });
+    await model.hide();
+    expect(adapter.hide).not.toHaveBeenCalled();
+    await model.load();
+    expect(model.state).toMatchObject({ loadStatus: "ready", visibility: "listed" });
+    expect(adapter.publish).not.toHaveBeenCalled();
   });
   it("projects only chosen public fields and searches name, handle or interest", async () => {
     expect(publicCard({ ...card, privateNotes: "secret", email: "private" } as DirectoryCard)).toEqual(card);
