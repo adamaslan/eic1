@@ -17,6 +17,9 @@ export function relayEndpoint(value: string): string {
 /** The directory could not reach a working relay. This does not say whether the vault is enrolled. */
 export class DirectoryRelayUnavailableError extends AppError {}
 
+/** A known gateway response, not proof that this vault has not joined. */
+export class DirectoryReadRejectedError extends AppError {}
+
 /** Fixed endpoint, bounded bodies and deadlines. No redirects or ambient cookies. */
 export function createRelayTransport(endpoint: string, fetcher: typeof fetch = globalThis.fetch) {
   const base = relayEndpoint(endpoint);
@@ -34,7 +37,8 @@ export function createRelayTransport(endpoint: string, fetcher: typeof fetch = g
         throw error;
       }
       if (action === "directory" && response.status >= 500) throw new DirectoryRelayUnavailableError("Discover relay is unavailable.");
-      if (!response.ok || !response.body) throw new AppError("Encrypted relay request failed. Your local messages are kept.");
+      const directoryRejection = action === "directory" && response.status === 400;
+      if ((!response.ok && !directoryRejection) || !response.body) throw new AppError("Encrypted relay request failed. Your local messages are kept.");
       const reader = response.body.getReader();
       const decoder = new TextDecoder("utf-8", { fatal: true });
       let bytes = 0; let text = "";
@@ -49,7 +53,12 @@ export function createRelayTransport(endpoint: string, fetcher: typeof fetch = g
       } finally { reader.releaseLock(); }
       const data: unknown = JSON.parse(text);
       if (!data || typeof data !== "object" || Array.isArray(data)) throw new AppError("Invalid relay response.");
-      return data as Record<string, unknown>;
+      const fields = data as Record<string, unknown>;
+      if (directoryRejection) {
+        if (fields.error === "Directory request rejected.") throw new DirectoryReadRejectedError("The Discover relay rejected the request.");
+        throw new AppError("Encrypted relay request failed. Your local messages are kept.");
+      }
+      return fields;
     } finally { clearTimeout(timeout); }
   }
   return {
@@ -58,7 +67,8 @@ export function createRelayTransport(endpoint: string, fetcher: typeof fetch = g
     async chunk(request: RelayReadRequest & { chunkId: string }): Promise<{ chunk: string }> { const result = await post("chunk", request); if (typeof result.chunk !== "string") throw new AppError("Invalid relay chunk."); return { chunk: result.chunk }; },
     async directory(envelope: unknown): Promise<DirectoryRead> {
       const result = await post("directory", envelope);
-      if (!Array.isArray(result.cards) || !Array.isArray(result.requests)) throw new AppError("Invalid directory response.");
+      if (!Array.isArray(result.cards) || !Array.isArray(result.requests)
+        || !(result.ownCard === null || (result.ownCard && typeof result.ownCard === "object" && !Array.isArray(result.ownCard)))) throw new AppError("Invalid directory response.");
       return result as unknown as DirectoryRead;
     },
     async enrollSelf(request: RelaySelfEnrollRequest): Promise<{ status: RelayEnrollStatus }> {
