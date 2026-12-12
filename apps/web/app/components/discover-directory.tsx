@@ -23,12 +23,12 @@ export function DiscoverDirectory({ controller }: { controller: DirectoryControl
             <span className="flex gap-3"><Link className="inline-flex min-h-[44px] items-center underline" to="/messages">Messages</Link><Link className="inline-flex min-h-[44px] items-center underline" to="/connections">Friends &amp; chats</Link></span>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border border-[var(--w95-muted)] bg-white p-3">
-            <div><p className="font-bold">{state.visibility === "listed" ? "You are in Discover" : state.visibility === "hidden" ? "You are hidden from Discover" : "Visibility not confirmed"}</p><p>Hiding keeps your friends and chats.</p></div>
-            {state.visibility === "listed" || state.visibility === "unknown" ? (
+            <div><p className="font-bold">{state.visibility === "listed" ? "You are in Discover" : state.visibility === "hidden" ? "You are hidden from Discover" : "Visibility not confirmed"}</p><p>{state.loadStatus === "unavailable" ? "Discover is unavailable, so we can’t check who can see your card right now." : "Hiding keeps your friends and chats."}</p></div>
+            {state.ready && (state.visibility === "listed" || state.visibility === "unknown" ? (
               <Button95 disabled={!state.ready || state.busy} onClick={() => { void controller.hide(); }}>Hide me from Discover</Button95>
-            ) : <Button95 disabled={!state.ready || state.busy} onClick={() => setEditing(!editing)}>Show me in Discover</Button95>}
+            ) : <Button95 disabled={!state.ready || state.busy} onClick={() => setEditing(!editing)}>Show me in Discover</Button95>)}
           </div>
-          {editing && state.visibility === "hidden" && <form className="flex flex-col gap-2 border border-[var(--w95-muted)] p-3" onSubmit={(event) => { event.preventDefault(); void controller.publish({ name, handle, bio }); }}>
+          {state.ready && editing && state.visibility === "hidden" && <form className="flex flex-col gap-2 border border-[var(--w95-muted)] p-3" onSubmit={(event) => { event.preventDefault(); void controller.publish({ name, handle, bio }); }}>
             <h2 className="font-bold">Choose your public card</h2>
             <p>Only the name, handle and bio you enter here are listed. Your private profile is not copied.</p>
             <label className="flex flex-col gap-1">Public name<input className="min-h-[44px] bg-white px-2 text-black" required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></label>
@@ -36,7 +36,7 @@ export function DiscoverDirectory({ controller }: { controller: DirectoryControl
             <label className="flex flex-col gap-1">Short bio (optional)<textarea className="min-h-[66px] bg-white p-2 text-black" maxLength={160} value={bio} onChange={(e) => setBio(e.target.value)} /></label>
             <div className="flex gap-2"><Button95 type="submit" disabled={state.busy}>List this card</Button95><Button95 type="button" disabled={state.busy} onClick={() => setEditing(false)}>Cancel</Button95></div>
           </form>}
-          {state.ownCard && <p className="border border-[var(--w95-muted)] bg-white p-2">Your listed card: <b>{state.ownCard.name}</b> @{state.ownCard.handle}{state.ownCard.bio && ` · ${state.ownCard.bio}`}</p>}
+          {state.ready && state.ownCard && <p className="border border-[var(--w95-muted)] bg-white p-2">Your listed card: <b>{state.ownCard.name}</b> @{state.ownCard.handle}{state.ownCard.bio && ` · ${state.ownCard.bio}`}</p>}
           {state.error && <p role="alert" className="border border-red-700 bg-[#fff0f0] p-2 text-black">{state.error}</p>}
           {state.notice && <p role="status">{state.notice}</p>}
           {!state.ready && !state.busy && <Button95 onClick={() => { void controller.load(); }}>Try again</Button95>}
@@ -65,7 +65,7 @@ export function DiscoverDirectory({ controller }: { controller: DirectoryControl
           {state.ready && cards.length === 0 && <p>No people match. Try a different name or interest.</p>}
           {state.ready && <p className="text-[12px] text-[var(--w95-muted)]">Connect sends a request, not a message. No chat opens until both people agree.</p>}
           <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" aria-label="People to discover">
-            {cards.map((card) => {
+            {state.ready && cards.map((card) => {
               const requested = state.requested.includes(card.id);
               return <li key={card.id} className="flex min-w-0 flex-col items-center gap-2 border border-[var(--w95-muted)] bg-white p-3 text-center">
                 {/* Tapping the avatar or name opens the card, like tapping a profile in Explore. */}
@@ -102,7 +102,7 @@ export function DiscoverDirectory({ controller }: { controller: DirectoryControl
           )}
         </div>
       </Window>
-      {selected && <Window title={`About ${selected.name}`}><section aria-label={`Profile for ${selected.name}`} className="flex flex-col gap-3">
+      {state.ready && selected && <Window title={`About ${selected.name}`}><section aria-label={`Profile for ${selected.name}`} className="flex flex-col gap-3">
         <div className="flex items-center gap-3"><PersonCircle id={selected.id} name={selected.name} authorId={null} size={64} /><h2 className="text-base font-bold">{selected.name} <span className="block text-[12px] font-normal">@{selected.handle}</span></h2></div><p className="break-words">{selected.bio || "No bio yet."}</p><p>Adding sends a request, not a message. No chat opens until both people agree.</p>
         <div className="flex flex-wrap gap-2"><Button95 disabled={state.busy || state.requested.includes(selected.id)} onClick={() => { void controller.request(selected.id); }}>{state.requested.includes(selected.id) ? "Request sent" : `Add ${selected.name}`}</Button95><Button95 onClick={() => setSelected(null)}>Close profile</Button95><Button95 disabled={state.busy} onClick={() => { const id = selected.id; void controller.block(id).then(() => { if (controller.snapshot().blocked.some((p) => p.id === id)) setSelected(null); }); }}>Block {selected.name}</Button95></div>
         <p className="text-[var(--w95-muted)]">Blocking hides their card and refuses their requests on this device. It does not remove an existing friend or chat.</p>
