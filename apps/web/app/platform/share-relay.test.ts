@@ -24,6 +24,9 @@ const fakeVault = (): UnlockedVault & { records: Map<string, unknown> } => {
     putJson: async (_namespace: string, id: string, value: unknown) => {
       records.set(id, value);
     },
+    putJsonIfUnchanged: async (_namespace: string, id: string, value: unknown) => {
+      records.set(id, value);
+    },
     listJson: async (_kind: string) => [...records.values()],
     deleteRecords: async (ids: string[]) => {
       for (const id of ids) records.delete(id);

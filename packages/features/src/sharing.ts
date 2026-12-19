@@ -99,17 +99,30 @@ const ShareIdentitySchema = z.object({
 });
 
 export async function loadOrCreateShareIdentity(vault: UnlockedVault): Promise<{ publicKey: Bytes; secretKey: Bytes }> {
-  const existing = ShareIdentitySchema.safeParse(await vault.getJson(SHARE_IDENTITY_RECORD_ID));
-  if (existing.success) {
-    return { publicKey: decodeBase64(existing.data.publicKey), secretKey: decodeBase64(existing.data.secretKey) };
-  }
+  const stored = await vault.getJson(SHARE_IDENTITY_RECORD_ID);
+  const existing = decodeShareIdentity(stored);
+  if (existing) return existing;
   const pair = await generateSigningKeyPair();
-  await vault.putJson("identity", SHARE_IDENTITY_RECORD_ID, {
-    publicKey: encodeBase64(pair.publicKey),
-    secretKey: encodeBase64(pair.secretKey),
-    schemaVersion: 1,
-  });
+  try {
+    await vault.putJsonIfUnchanged("identity", SHARE_IDENTITY_RECORD_ID, {
+      publicKey: encodeBase64(pair.publicKey),
+      secretKey: encodeBase64(pair.secretKey),
+      schemaVersion: 1,
+    }, stored);
+  } catch (error) {
+    // Another caller (or tab) saved first. Theirs is the identity; a key that was never saved
+    // must not escape, or a feed URL could be published under it.
+    const winner = decodeShareIdentity(await vault.getJson(SHARE_IDENTITY_RECORD_ID));
+    if (winner) return winner;
+    throw error;
+  }
   return pair;
+}
+
+function decodeShareIdentity(value: unknown): { publicKey: Bytes; secretKey: Bytes } | null {
+  const parsed = ShareIdentitySchema.safeParse(value);
+  if (!parsed.success) return null;
+  return { publicKey: decodeBase64(parsed.data.publicKey), secretKey: decodeBase64(parsed.data.secretKey) };
 }
 
 const importedId = (authorId: string, postId: string) => `post:${authorId}:${postId}`;
