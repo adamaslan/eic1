@@ -1,8 +1,10 @@
+import { DirectoryReadRejectedError, DirectoryRelayUnavailableError } from "@veil/features";
+
 export type DirectoryCard = { id: string; name: string; handle: string; bio: string };
 export type PublicCardDraft = Omit<DirectoryCard, "id">;
 export type BlockedPerson = { id: string; name: string; handle: string };
 export interface DirectoryAdapter {
-  read(): Promise<{ cards: DirectoryCard[]; ownCard: DirectoryCard | null; incoming: string[]; blocked: BlockedPerson[] }>;
+  read(options?: { statusOnly: boolean }): Promise<{ cards: DirectoryCard[]; ownCard: DirectoryCard | null; incoming: string[]; blocked: BlockedPerson[] }>;
   publish(draft: PublicCardDraft): Promise<DirectoryCard>;
   hide(): Promise<void>;
   // Idempotent per signed identity + target: retrying after a lost response must not duplicate requests.
@@ -14,7 +16,7 @@ export interface DirectoryAdapter {
   unblock(id: string): Promise<BlockedPerson[]>;
 }
 export type DirectoryState = {
-  visibility: "hidden" | "listed" | "unknown"; ready: boolean; busy: boolean; cards: DirectoryCard[]; ownCard: DirectoryCard | null;
+  visibility: "hidden" | "listed" | "unknown"; loadStatus: "idle" | "loading" | "ready" | "unavailable" | "unconfirmed" | "rejected"; checkingVisibility: boolean; ready: boolean; busy: boolean; cards: DirectoryCard[]; ownCard: DirectoryCard | null;
   requested: string[]; incoming: string[]; blocked: BlockedPerson[]; error: string; notice: string;
 };
 
@@ -36,36 +38,45 @@ export function searchCards(cards: DirectoryCard[], query: string): DirectoryCar
 
 // Talks only to the injected adapter. The adapter owns signing, sealing and imports.
 export class DirectoryController {
-  state: DirectoryState = { visibility: "unknown", ready: false, busy: false, cards: [], ownCard: null, requested: [], incoming: [], blocked: [], error: "", notice: "" };
+  state: DirectoryState = { visibility: "unknown", loadStatus: "idle", checkingVisibility: false, ready: false, busy: false, cards: [], ownCard: null, requested: [], incoming: [], blocked: [], error: "", notice: "" };
   private listeners = new Set<() => void>();
   constructor(private readonly adapter: DirectoryAdapter) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   snapshot = () => this.state;
   private update(patch: Partial<DirectoryState>) { this.state = { ...this.state, ...patch }; this.listeners.forEach((fn) => fn()); }
+  private invalidate(patch: Partial<DirectoryState>) {
+    this.update({ ready: false, visibility: "unknown", ownCard: null, cards: [], incoming: [], ...patch });
+  }
   async load() {
     if (this.state.busy) return;
-    this.update({ busy: true, error: "" });
+    const statusOnly = this.state.checkingVisibility;
+    this.update({ busy: true, error: "", notice: "", loadStatus: "loading" });
     try {
-      const data = await this.adapter.read(); const ownCard = data.ownCard ? publicCard(data.ownCard) : null;
+      const data = await this.adapter.read(statusOnly ? { statusOnly: true } : undefined); const ownCard = data.ownCard ? publicCard(data.ownCard) : null;
       const cards = data.cards.map(publicCard).filter((card) => card.id !== ownCard?.id);
-      this.update({ ready: true, ownCard, cards, incoming: data.incoming, blocked: data.blocked, visibility: ownCard ? "listed" : "hidden" });
-    } catch { this.update({ error: "Couldn't load Discover. Try again.", ready: false }); }
+      this.update({ ready: true, loadStatus: "ready", checkingVisibility: false, ownCard, cards, incoming: data.incoming, blocked: data.blocked, visibility: ownCard ? "listed" : "hidden" });
+    } catch (error) {
+      this.invalidate({
+        error: statusOnly ? "Couldn't check visibility. Your change won't be sent again." : "Couldn't load Discover. Try again.",
+        loadStatus: error instanceof DirectoryRelayUnavailableError ? "unavailable" : error instanceof DirectoryReadRejectedError ? "rejected" : "unconfirmed",
+      });
+    }
     finally { this.update({ busy: false }); }
   }
   async publish(draft: PublicCardDraft) {
-    if (!this.state.ready || this.state.busy) return;
+    if (!this.state.ready || this.state.busy || this.state.visibility !== "hidden") return;
     let chosen: PublicCardDraft;
     try { chosen = validateDraft(draft); } catch (error) { this.update({ error: (error as Error).message }); return; }
-    this.update({ busy: true, error: "", notice: "" });
+    this.update({ busy: true, visibility: "unknown", ownCard: null, error: "", notice: "" });
     try { const card = publicCard(await this.adapter.publish(chosen)); this.update({ ownCard: card, visibility: "listed", notice: "Your chosen card is visible in this directory." }); }
-    catch { this.update({ visibility: "unknown", error: "Couldn't list your card. Your visibility has not been confirmed. Try again." }); }
+    catch { this.invalidate({ checkingVisibility: true, loadStatus: "unconfirmed", error: "Couldn't confirm listing your card. Check visibility before trying again." }); }
     finally { this.update({ busy: false }); }
   }
   async hide() {
-    if (!this.state.ready || this.state.busy || this.state.visibility === "hidden") return;
-    this.update({ busy: true, error: "", notice: "" });
+    if (!this.state.ready || this.state.busy || this.state.visibility !== "listed") return;
+    this.update({ busy: true, visibility: "unknown", ownCard: null, error: "", notice: "" });
     try { await this.adapter.hide(); this.update({ ownCard: null, visibility: "hidden", notice: "Hidden from Discover. Your existing friends and chats are unchanged." }); }
-    catch { this.update({ visibility: "unknown", error: "Couldn't hide your card. It may still be visible. Try again." }); }
+    catch { this.invalidate({ checkingVisibility: true, loadStatus: "unconfirmed", error: "Couldn't confirm hiding your card. It may still be visible." }); }
     finally { this.update({ busy: false }); }
   }
   async request(id: string) {

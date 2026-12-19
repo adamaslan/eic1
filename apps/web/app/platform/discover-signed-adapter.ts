@@ -25,14 +25,14 @@ export function signedDirectoryAdapter(client: SignedDirectoryClient, vault: Unl
   }
   async function fetchRaw(): Promise<DirectoryRead> { return client.execute({ action: "read" }); }
   return {
-    read: async () => {
+    read: async (options) => {
       const data = await fetchRaw();
       const me = await myPrincipal(vault);
       const blocked = await listDiscoverBlocks(vault);
       const isBlocked = (id: string) => blocked.some((person) => person.id === id);
       // Accepted connects I requested: import the bundle the target sent back. Never from someone I blocked,
       // even if I asked them before blocking.
-      for (const request of data.requests) {
+      for (const request of options?.statusOnly ? [] : data.requests) {
         if (request.from === me && request.status === "accepted" && request.acceptSealed && !isBlocked(request.to)) {
           await importIfNew(request.from, request.to, request.acceptSealed, request.toPubkey);
         }
@@ -40,7 +40,7 @@ export function signedDirectoryAdapter(client: SignedDirectoryClient, vault: Unl
       // A blocked person's pending request is declined, so it keeps no sealed material and cannot come back.
       const pending = data.requests.filter((r) => r.to === me && r.status === "pending");
       // A failed decline is retried on the next read; their request stays hidden either way.
-      for (const request of pending.filter((r) => isBlocked(r.from))) await client.execute({ action: "decline", target: request.from }).catch(() => undefined);
+      for (const request of options?.statusOnly ? [] : pending.filter((r) => isBlocked(r.from))) await client.execute({ action: "decline", target: request.from }).catch(() => undefined);
       return {
         cards: data.cards.filter((card) => !isBlocked(card.id)).map(({ id, name, handle, bio }) => ({ id, name, handle, bio })),
         ownCard: data.ownCard ? { id: data.ownCard.id, name: data.ownCard.name, handle: data.ownCard.handle, bio: data.ownCard.bio } : null,
