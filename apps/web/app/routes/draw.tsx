@@ -123,6 +123,10 @@ export default function Draw() {
   const shapeStart = useRef<{ x: number; y: number } | null>(null);
   const sprayRandom = useRef(seededRandom(1));
   const [shapeFilled, setShapeFilled] = useState(false);
+  const [constrainShapes, setConstrainShapes] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [showGrid, setShowGrid] = useState(false);
+  const [panMode, setPanMode] = useState(false);
   const [pickedNotice, setPickedNotice] = useState<string | null>(null);
 
   const [color, setColor] = useState<string>(PALETTE[0]);
@@ -294,6 +298,47 @@ export default function Draw() {
     void refreshSize();
   };
 
+  // Rearrange pixels directly so rotation and reflection preserve the palette exactly.
+  const transformCanvas = (operation: "flip-x" | "flip-y" | "rotate") => {
+    if (saving || drawing.current) return;
+    discardTextPreview();
+    const before = snapshotCanvas();
+    const context = context2d();
+    if (!before || !context) return;
+    const { width, height, data } = before;
+    const after = context.createImageData(width, height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const dx = operation === "flip-x" ? width - 1 - x : operation === "rotate" ? height - 1 - y : x;
+        const dy = operation === "flip-y" ? height - 1 - y : operation === "rotate" ? x : y;
+        const source = (y * width + x) * 4;
+        after.data.set(data.subarray(source, source + 4), (dy * width + dx) * 4);
+      }
+    }
+    history.current.record(before);
+    context.putImageData(after, 0, 0);
+    syncHistoryState();
+    void refreshSize();
+  };
+
+  useEffect(() => {
+    const onToolKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (classic || saving || drawing.current || event.repeat || event.ctrlKey || event.metaKey || event.altKey ||
+        target?.closest("input, textarea, select, button, [contenteditable]:not([contenteditable='false'])")) return;
+      const shortcuts: Record<string, Tool> = {
+        b: "brush", e: "eraser", t: "text", f: "fill", i: "pick", s: "spray", l: "line", r: "rect", o: "ellipse",
+      };
+      const next = shortcuts[event.key.toLowerCase()];
+      if (next) {
+        event.preventDefault();
+        selectTool(next);
+      }
+    };
+    window.addEventListener("keydown", onToolKey);
+    return () => window.removeEventListener("keydown", onToolKey);
+  });
+
   // Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z or Ctrl+Y redoes - not while typing into a field.
   // No dependency array: the listener re-registers every render so it always calls the
   // current undo/redo closures (an empty-deps version froze first-render state, e.g. a
@@ -340,7 +385,7 @@ export default function Draw() {
   };
 
   const startStroke = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (saving) return;
+    if (saving || (!classic && panMode)) return;
     if (tool === "text") {
       // Clicking sets where the next placed text starts; the preview effect redraws it.
       setTextAnchor(canvasPoint(event));
@@ -393,11 +438,23 @@ export default function Draw() {
     const canvas = canvasRef.current;
     const context = canvas?.getContext("2d");
     if (!canvas || !context) return;
-    const point = canvasPoint(event);
+    let point = canvasPoint(event);
     const from = last.current ?? point;
     if (isShapeTool(tool)) {
       const origin = shapeStart.current;
       if (!origin || !shapeBase.current) return;
+      if (!classic && (constrainShapes || event.shiftKey)) {
+        const dx = point.x - origin.x;
+        const dy = point.y - origin.y;
+        if (tool === "line") {
+          const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+          const length = Math.hypot(dx, dy);
+          point = { x: origin.x + Math.cos(angle) * length, y: origin.y + Math.sin(angle) * length };
+        } else {
+          const side = Math.min(Math.abs(dx), Math.abs(dy));
+          point = { x: origin.x + Math.sign(dx) * side, y: origin.y + Math.sign(dy) * side };
+        }
+      }
       context.putImageData(shapeBase.current, 0, 0);
       context.strokeStyle = color;
       context.fillStyle = color;
@@ -636,7 +693,45 @@ export default function Draw() {
             </Button95>
             <Button95 onClick={clearCanvas} disabled={saving}>Clear</Button95>
           </div>
-          <div className="relative self-start">
+          {!classic && (
+            <fieldset disabled={saving} className="flex flex-wrap items-center gap-2">
+              <legend className="sr-only">Drawing studio</legend>
+              <label className="flex items-center gap-1">
+                Zoom
+                <select aria-label="Canvas zoom" value={zoom} onChange={(event) => setZoom(Number(event.target.value))}>
+                  <option value={1}>Fit</option>
+                  <option value={2}>2×</option>
+                  <option value={3}>3×</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-1">
+                <input type="checkbox" checked={showGrid} onChange={(event) => setShowGrid(event.target.checked)} />
+                Grid (16px)
+              </label>
+              <label className="flex items-center gap-1">
+                <input type="checkbox" checked={panMode} onChange={(event) => setPanMode(event.target.checked)} />
+                Pan instead of paint
+              </label>
+              <Button95 onClick={() => transformCanvas("flip-x")}>Flip horizontal</Button95>
+              <Button95 onClick={() => transformCanvas("flip-y")}>Flip vertical</Button95>
+              <Button95 onClick={() => transformCanvas("rotate")}>Rotate 90° clockwise</Button95>
+              {isShapeTool(tool) && (
+                <label className="flex items-center gap-1">
+                  <input type="checkbox" checked={constrainShapes} onChange={(event) => setConstrainShapes(event.target.checked)} />
+                  {tool === "line" ? "Snap line to 45°" : "Equal width and height"} (or hold Shift)
+                </label>
+              )}
+            </fieldset>
+          )}
+          {!classic && (
+            <p className="text-[11px] text-[var(--w95-muted)]">
+              Keys: B brush · E eraser · T text · F fill · I pick · S spray · L line · R rectangle · O ellipse.
+              Zoom and grid are view aids only. Scroll to pan when zoomed, or enable Pan to swipe on a phone.
+              Flips and rotation can be undone.
+            </p>
+          )}
+          <div className="max-w-full overflow-auto" style={{ maxHeight: "min(65vh, 640px)" }} tabIndex={0} role="region" aria-label="Drawing canvas; scroll to pan when zoomed">
+          <div className="relative" style={{ width: `min(${DISPLAY_SIZE * (classic ? 1 : zoom)}px, calc((100vw - 80px) * ${classic ? 1 : zoom}))` }}>
           <canvas
             ref={canvasRef}
             width={CANVAS_SIZE}
@@ -644,10 +739,11 @@ export default function Draw() {
             style={{
               // Fit phones: 320px preferred, shrink before the window overflows
               // (window padding reserves ~80px of the viewport; the toolbar wraps above the canvas).
-              width: `min(${DISPLAY_SIZE}px, calc(100vw - 80px))`,
+              width: "100%",
               height: "auto",
               imageRendering: "pixelated",
-              cursor: "crosshair",
+              cursor: !classic && panMode ? "grab" : "crosshair",
+              touchAction: !classic && panMode ? "auto" : "none",
               borderTop: "2px solid #808080",
               borderLeft: "2px solid #808080",
               borderRight: "2px solid #ffffff",
@@ -660,6 +756,12 @@ export default function Draw() {
             onPointerLeave={() => setCrosshair(null)}
             className="block touch-none bg-white"
           />
+          {!classic && showGrid && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-[2px]" style={{
+              backgroundImage: "linear-gradient(to right, #80808080 1px, transparent 1px), linear-gradient(to bottom, #80808080 1px, transparent 1px)",
+              backgroundSize: `${(16 / CANVAS_SIZE) * 100}% ${(16 / CANVAS_SIZE) * 100}%`,
+            }} />
+          )}
           {tool === "text" && (
             // Aim aid for the text tool: full-span guides follow the pointer, and a
             // fixed cross marks the anchor once clicked. Difference blending keeps the
@@ -694,6 +796,7 @@ export default function Draw() {
               )}
             </div>
           )}
+          </div>
           </div>
         </div>
         {pickedNotice && (
@@ -746,7 +849,7 @@ export default function Draw() {
               if (event.target.checked && !["brush", "eraser", "text"].includes(tool)) selectTool("brush");
               if (event.target.checked && brush < BRUSHES[0]) setBrush(DEFAULT_BRUSH);
             }} />
-          Classic tools: hide the new paper, wrap, preview, tiny-text, fill, shape, spray, and pick options
+          Classic tools: hide paper, wrap, preview, tiny-text, extra tools, studio controls, and tool shortcuts
         </label>
         <div className="flex flex-wrap items-center gap-0.5">
           {PALETTE.map((option) => (
