@@ -9,10 +9,10 @@
 
 ## Use it
 
-- Open Connections map from Tools, or a connection's Map link for a focused view.
+- Turn on Connections map in Tools, then use the Graph link in the main navigation, or a connection's Map link for a focused view.
 - Toggle connections, posts, and listings, or search labels.
 - Switch between Radial and Free layouts and adjust Spread.
-- Drag nodes to pin them; pins persist in the browser.
+- Drag nodes to pin them. Pins are saved in the browser, but pinning while some items are filtered out currently drops the pins of the hidden items.
 - Use List as the keyboard-first reading mode.
 - Use Newer and Older when the 100-item graph window has more items.
 
