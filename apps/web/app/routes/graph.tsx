@@ -317,7 +317,7 @@ export default function Graph() {
     if (point) {
       const next = { ...pinned, [drag.id]: point };
       setPinned(next);
-      savePins(next);
+      savePinsMerged(new Set(shownGraph.nodes.map((node) => node.id)), next);
     }
   }
 
