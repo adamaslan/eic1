@@ -67,8 +67,8 @@ are activation blockers requiring an owner decision, not a post-release follow-u
 
 Optional recovery of an already passphrase-encrypted vault export on another device. The
 function stores that opaque ciphertext under the SHA-256 of a random recovery secret the owner
-holds; the host never sees the passphrase or any plaintext, and the secret is never stored in
-the browser (the Cookie Jar shows it once).
+holds. The host never sees the passphrase or your content. It can see record ids, kinds, count,
+timestamps and key-derivation settings. The secret is never stored in the browser (the Cookie Jar shows it once).
 
 ### Activation (owner decision, off by default)
 
@@ -76,7 +76,8 @@ Set `EIC_BACKUP_SYNC=on` (functions) and `VITE_EIC_BACKUP_SYNC=on` (app build) a
 vars scoped to production, then redeploy. While unset, every `/api/backup` method answers 404
 and the blob client is never resolved (regression-tested in `lib/backup-gate.test.ts`). The
 Cookie Jar hides the sync switch when the build flag is off. Revoking the vars and redeploying
-turns it off; stored backups stop being served and expire on their own.
+turns it off; stored backups stop being served but are NOT deleted. Delete the blobs or run
+`sweepExpiredBackups` to remove them.
 
 ### Free-tier shape ($0 today; plan terms can change, check Usage & billing)
 
@@ -98,6 +99,7 @@ service, no sign-up.
 - Reads are unmetered per link, like shares. The secret is 256 bits, so guessing is not the risk;
   a widely copied recovery code can cost bandwidth.
 - No scheduled sweep ships. `sweepExpiredBackups` exists and is tested; running it on a schedule
-  is an owner decision. Until then expired entries are removed when read or replaced.
+  is an owner decision. Until then expired entries are removed when read or replaced,
+  and they count toward the caps, so a full store refuses new backups rather than growing.
 - This is a sensitive surface (crypto-adjacent storage, rate limiting). It needs owner
   confirmation before activation.
