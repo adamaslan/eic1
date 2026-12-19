@@ -20,7 +20,7 @@ function LetterGraph({ letter, words }: { letter: string; words: readonly string
         return (
           <g key={word}>
             <line x1={CENTER} y1={CENTER} x2={x} y2={y} stroke="#000080" strokeWidth={1} />
-            <text x={x} y={y} textAnchor="middle" dominantBaseline="middle" fontSize={13} fill="#000">{word}</text>
+            <text x={x} y={y} textAnchor="middle" dominantBaseline="middle" fontSize={13} fill="#000" stroke="#c0c0c0" strokeWidth={6} paintOrder="stroke">{word}</text>
           </g>
         );
       })}
