@@ -22,7 +22,7 @@ export interface Choices {
 }
 
 export const PRESETS: Record<PresetId, { label: string; blurb: string; deviceMemory: DeviceMemory; audience: Audience }> = {
-  "pocket-universe": { label: "Pocket universe", blurb: "Everything stays on this device. Nothing is remembered once the tab closes.", deviceMemory: "temporary", audience: "just-me" },
+  "pocket-universe": { label: "Pocket universe", blurb: "Everything stays on this device. Desk, cassette spot and kept postcards are forgotten when the tab closes. This choice, your theme and map layout stay until you clear them.", deviceMemory: "temporary", audience: "just-me" },
   "remember-my-room": { label: "Remember my room", blurb: "Your look, desk and cassette spot come back next visit. Still just you.", deviceMemory: "preferences", audience: "just-me" },
   "friends-clubhouse": { label: "Friends' clubhouse", blurb: "Pick friends to share postcards with, one item at a time.", deviceMemory: "preferences", audience: "friends" },
   showtime: { label: "Showtime, per item", blurb: "Publish a single postcard on purpose. Nothing is published by default.", deviceMemory: "preferences", audience: "published-per-item" },
