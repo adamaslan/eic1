@@ -35,7 +35,7 @@ const send = (u, t, m) => as(u, "insert into public.messages (id, recipient, env
 describe.runIf(enabled)("social access rules on the real stack", () => {
   beforeAll(async () => {
     await db.connect();
-    await db.query("insert into auth.users select unnest($1::uuid[])", [[A, B, C, D]]);
+    await db.query("insert into auth.users (id) select unnest($1::uuid[])", [[A, B, C, D]]);
     for (const [u, n] of [[A, "alice"], [B, "bob"], [C, "carol"], [D, "dave"]]) await addProfile(u, n);
   });
   afterAll(async () => { await db.end(); });
@@ -119,7 +119,7 @@ describe.runIf(enabled)("social access rules on the real stack", () => {
   test("limits: 60 messages a minute, 30 requests a day, oversize refused", async () => {
     await assert.rejects(as(A, "insert into public.messages (id, recipient, envelope) values ($1,$2, jsonb_build_object('c', repeat('x', 17000)))", [id(300), C]), /check constraint/);
     for (let i = 0; i < 60; i++) await send(A, C, id(400 + i)); await assert.rejects(send(A, C, id(499)), /rate_limited/);
-    const many = Array.from({ length: 31 }, (_, i) => id(600 + i)); await db.query("insert into auth.users select unnest($1::uuid[])", [many]);
+    const many = Array.from({ length: 31 }, (_, i) => id(600 + i)); await db.query("insert into auth.users (id) select unnest($1::uuid[])", [many]);
     for (const [i, u] of many.entries()) await addProfile(u, `person_${i}`);
     let ok = 0; for (const u of many) { try { await request(B, u); ok++; } catch (e) { assert.match(e.message, /rate_limited/); } }
     assert.ok(ok >= 29 && ok <= 30, `allowed ${ok}`);
