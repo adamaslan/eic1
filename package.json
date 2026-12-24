@@ -10,6 +10,7 @@
     "@playwright/test": "^1.49.0",
     "eslint": "^9.15.0",
     "eslint-plugin-react-hooks": "^5.2.0",
+    "supabase": "^3.8.0",
     "typescript-eslint": "^8.15.0",
     "vitest": "^5.0.5"
   },
