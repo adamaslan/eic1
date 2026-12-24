@@ -99,7 +99,9 @@ describe.runIf(enabled)("social access rules on the real stack", () => {
     assert.equal((await as(B, "select * from public.find_username('alice')")).length, 0);
     assert.equal((await as(B, "select * from public.profiles where user_id = $1", [A])).length, 0);
     assert.equal((await as(B, "select * from public.blocks")).length, 0);
-    const errs = await Promise.all([A, id(99)].map((t) => request(B, t).catch((e) => e.message)));
+    // One connection serves every call, so run these one after another, not in parallel.
+    const errs: string[] = [];
+    for (const t of [A, id(99)]) errs.push(await request(B, t).catch((e: Error) => e.message));
     assert.equal(errs[0], errs[1]);
     await as(A, "select public.unblock_person($1)", [B]); await denied(send(B, A, id(113)));
   });
