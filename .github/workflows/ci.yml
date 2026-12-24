@@ -34,6 +34,35 @@ jobs:
       - run: npm run typecheck --workspace web
       - run: npm test
 
+  # Runs the social access rules on a real local Supabase stack (real auth.uid(), real realtime
+  # schema), not the PGlite stand-ins. GitHub runners provide Docker; this Mac does not.
+  social-supabase:
+    name: social access rules on local Supabase
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.8.0
+      - run: npm ci
+      - name: Start local Supabase
+        run: supabase start
+      - name: Apply the social migration from scratch
+        run: supabase db reset
+      - name: Run access rules on the real stack
+        env:
+          SOCIAL_HOSTED_TESTS: "1"
+        run: npx vitest run packages/social/src/access-rules.hosted.test.ts
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop
+
   lint:
     # Relevant tests and real app build run locally before publication.
     if: github.event_name == 'workflow_dispatch' && inputs.run_local_suites
