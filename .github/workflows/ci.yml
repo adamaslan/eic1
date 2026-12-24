@@ -52,7 +52,9 @@ jobs:
           version: 3.8.0
       - run: npm ci
       - name: Start local Supabase
-        run: supabase start
+        # Keeps auth (gotrue) and realtime, which the migration needs. The relay function in
+        # config.toml has no index.ts yet, so the edge runtime is excluded here.
+        run: supabase start -x edge-runtime,studio,imgproxy,mailpit,logflare,vector,supavisor,storage-api,postgrest,postgres-meta
       - name: Apply the social migration from scratch
         run: supabase db reset
       - name: Run access rules on the real stack
