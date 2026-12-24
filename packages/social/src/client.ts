@@ -41,6 +41,11 @@ export interface MessageRef {
   sentAt: string;
 }
 
+export interface ReceivedMessage extends MessageRef {
+  /** Encrypted payload from the sender; callers decrypt it locally. */
+  ciphertext: string;
+}
+
 export interface SocialClient {
   account: {
     /** Starts Google sign-in. Resolves once the browser has the session, or rejects. */
@@ -59,7 +64,7 @@ export interface SocialClient {
   messages: {
     send(input: { id: string; to: string; ciphertext: string }): Promise<MessageRef>;
     /** Messages newer than the cursor, including ones missed while offline. */
-    since(cursor: string | null): Promise<{ messages: MessageRef[]; cursor: string }>;
+    since(cursor: string | null): Promise<{ messages: ReceivedMessage[]; cursor: string }>;
     /** Subscribes to hints. A hint carries an id only; read the row with since(). */
     onHint(handler: (id: string) => void): () => void;
   };
