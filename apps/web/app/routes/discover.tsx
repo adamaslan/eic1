@@ -5,19 +5,32 @@ import { DiscoverDirectory } from "~/components/discover-directory";
 import { DirectoryController } from "~/platform/discover-controller";
 import { signedDirectoryAdapter } from "~/platform/discover-signed-adapter";
 import { useSessionStore } from "~/platform/session";
+import { Button95 } from "~/ui95/Button95";
 import { Window } from "~/ui95/Window";
 
 // Real Discover: signed requests to the relay's directory action. Visibility is hidden by default and
 // only the owner's chosen fields are published (see DiscoverDirectory). Being listed never lets anyone
 // message you: a request must be accepted, and accepting is separate from chatting.
-/** The join check is only for people the relay does not know yet. Once Discover has loaded they are in, so it goes away. */
+/** The gateway deliberately does not distinguish an unjoined vault from other read rejections. */
 function JoinGate({ controller, children }: { controller: DirectoryController | null; children: React.ReactNode }) {
-  const ready = useSyncExternalStore(
+  const canOfferJoin = useSyncExternalStore(
     (listener) => (controller ? controller.subscribe(listener) : () => {}),
-    () => controller?.snapshot().ready ?? false,
+    () => {
+      const state = controller?.snapshot();
+      return state?.loadStatus === "rejected" && !state.checkingVisibility;
+    },
     () => false,
   );
-  return ready ? null : <>{children}</>;
+  return canOfferJoin ? <JoinOption>{children}</JoinOption> : null;
+}
+
+function JoinOption({ children }: { children: React.ReactNode }) {
+  const [opened, setOpened] = useState(false);
+  if (opened) return <>{children}</>;
+  return <Window title="New to Discover?">
+    <p className="text-[12px]">If this vault has never joined Discover, you can join. If it has, try loading Discover again.</p>
+    <Button95 onClick={() => setOpened(true)}>Join with this vault</Button95>
+  </Window>;
 }
 
 export default function DiscoverRoute() {

@@ -1,3 +1,4 @@
+import { DirectoryRelayUnavailableError } from "@veil/features";
 import { describe, expect, it, vi } from "vitest";
 import { DirectoryController, publicCard, searchCards, type DirectoryAdapter, type DirectoryCard } from "./discover-controller";
 
@@ -10,6 +11,19 @@ describe("Discover local state, not a hosted directory", () => {
   it("starts unknown, then confirms hidden without publishing or touching messaging", async () => {
     const { model, adapter } = fixture(); expect(model.state.visibility).toBe("unknown"); await model.load();
     expect(model.state.visibility).toBe("hidden"); expect(adapter.publish).not.toHaveBeenCalled(); expect(adapter.request).not.toHaveBeenCalled();
+  });
+  it("separates a directory outage from a confirmed visibility change and recovers by read only", async () => {
+    const { model, adapter } = fixture({ ...card, id: "self" });
+    await model.load();
+    expect(model.state).toMatchObject({ loadStatus: "ready", visibility: "listed" });
+    vi.mocked(adapter.read).mockRejectedValueOnce(new DirectoryRelayUnavailableError("network unavailable"));
+    await model.load();
+    expect(model.state).toMatchObject({ loadStatus: "unavailable", ready: false, visibility: "unknown", ownCard: null, cards: [], incoming: [] });
+    await model.hide();
+    expect(adapter.hide).not.toHaveBeenCalled();
+    await model.load();
+    expect(model.state).toMatchObject({ loadStatus: "ready", visibility: "listed" });
+    expect(adapter.publish).not.toHaveBeenCalled();
   });
   it("projects only chosen public fields and searches name, handle or interest", async () => {
     expect(publicCard({ ...card, privateNotes: "secret", email: "private" } as DirectoryCard)).toEqual(card);
@@ -40,13 +54,35 @@ describe("Discover local state, not a hosted directory", () => {
     await model.request(card.id);
     expect(model.state.error).toBe("Couldn't send the request. Try again."); expect(model.state.cards).toEqual([card]);
   });
-  it("does not claim hidden after a failed hide and allows retry", async () => {
-    const { model, adapter } = fixture({ ...card, id: "self" }); vi.mocked(adapter.hide).mockRejectedValueOnce(new Error("offline"));
-    await model.load(); await model.hide(); expect(model.state.visibility).toBe("unknown"); expect(model.state.error).toContain("may still be visible"); await model.hide(); expect(model.state.visibility).toBe("hidden");
+  it.each([false, true])("recovers an ambiguous hide by status only (committed=%s)", async (committed) => {
+    const ownCard = { ...card, id: "self" };
+    const { model, adapter } = fixture(ownCard);
+    vi.mocked(adapter.hide).mockRejectedValueOnce(new Error("response lost"));
+    await model.load(); await model.hide();
+    expect(model.state).toMatchObject({ visibility: "unknown", ready: false, checkingVisibility: true, ownCard: null, cards: [] });
+    expect(model.state.error).toContain("may still be visible");
+    await model.hide(); await model.publish(card);
+    expect(adapter.hide).toHaveBeenCalledOnce(); expect(adapter.publish).not.toHaveBeenCalled();
+    vi.mocked(adapter.read).mockRejectedValueOnce(new DirectoryRelayUnavailableError("still unavailable"));
+    await model.load();
+    expect(model.state).toMatchObject({ visibility: "unknown", checkingVisibility: true, loadStatus: "unavailable" });
+    vi.mocked(adapter.read).mockResolvedValueOnce({ ownCard: committed ? null : ownCard, cards: [], incoming: [], blocked: [] });
+    await model.load();
+    expect(vi.mocked(adapter.read).mock.calls.slice(1)).toEqual([[{ statusOnly: true }], [{ statusOnly: true }]]);
+    expect(model.state).toMatchObject({ visibility: committed ? "hidden" : "listed", ready: true, checkingVisibility: false });
+    expect(adapter.hide).toHaveBeenCalledOnce();
   });
-  it("treats an ambiguous publish failure as unknown and offers hide without requiring a known card", async () => {
-    const { model, adapter } = fixture(); vi.mocked(adapter.publish).mockRejectedValueOnce(new Error("response lost"));
-    await model.load(); await model.publish(card); expect(model.state.visibility).toBe("unknown"); await model.hide(); expect(adapter.hide).toHaveBeenCalledOnce(); expect(model.state.visibility).toBe("hidden");
+  it("recovers an ambiguous publish by reading the card without another write", async () => {
+    const { model, adapter } = fixture();
+    vi.mocked(adapter.publish).mockRejectedValueOnce(new Error("response lost"));
+    await model.load(); await model.publish(card);
+    expect(model.state).toMatchObject({ visibility: "unknown", ready: false, checkingVisibility: true, ownCard: null });
+    await model.publish(card); await model.hide();
+    vi.mocked(adapter.read).mockResolvedValueOnce({ ownCard: { ...card, id: "self" }, cards: [], incoming: [], blocked: [] });
+    await model.load();
+    expect(adapter.read).toHaveBeenLastCalledWith({ statusOnly: true });
+    expect(model.state).toMatchObject({ visibility: "listed", ready: true, checkingVisibility: false });
+    expect(adapter.publish).toHaveBeenCalledOnce(); expect(adapter.hide).not.toHaveBeenCalled();
   });
   it("deduplicates successful add requests and rejects arbitrary or unloaded targets", async () => {
     const { model, adapter } = fixture(); await model.request(card.id); await model.load(); await model.request("unlisted"); await model.request(card.id); await model.request(card.id);
