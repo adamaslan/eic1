@@ -1,0 +1,8 @@
+# Extends the default rules. One exception, for one exact value.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Supabase publishable key for EIC: ships in the browser bundle by design; database access rules protect the data"
+regexTarget = "secret"
+regexes = ['''^sb_publishable_ik_ALK_9P5fsBJG0o0fqsA_noQmNnBs$''']
