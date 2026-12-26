@@ -26,7 +26,10 @@ function expectCleanRuntime(watched: WatchedRuntime) {
       // That is interception noise, not app code, and cannot occur against a deploy
       // preview or production (the production build has no Vite client).
       !entry.text.includes("ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS") &&
-      !entry.text.startsWith("[vite] failed to connect to websocket"),
+      !entry.text.startsWith("[vite] failed to connect to websocket") &&
+      // The dev-only Vite client's own error reporter fails the same way when the HMR
+      // socket is blocked. Scope by its source script, so app errors still fail.
+      !entry.url.includes("/@vite/client"),
   );
   expect(watched.pageErrors, "uncaught page errors").toEqual([]);
   expect(unexpected, "console errors").toEqual([]);
