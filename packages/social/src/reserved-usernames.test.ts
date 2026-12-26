@@ -9,14 +9,15 @@ const migrationSource = readFileSync(`${root}supabase/migrations/20261224000000_
 
 /** First path segment of every static route, e.g. route("chat/:authorId") -> "chat". */
 function routeFirstSegments(source: string): string[] {
-  const paths = [...source.matchAll(/route\(\s*"([^"]+)"/g)].map((m) => m[1]);
+  const paths = [...source.matchAll(/route\(\s*(['"])(.*?)\1/g)].map((m) => m[2]);
   return paths
     .map((p) => p.split("/")[0])
     .filter((s) => s && !s.startsWith(":") && s !== "*");
 }
 
 function seededNames(sql: string): string[] {
-  const block = sql.match(/insert into private\.reserved_usernames \(name\) values\s*\(([\s\S]*?)\);/);
+  const activeSql = sql.replace(/\/\*[\s\S]*?\*\//g, "").replace(/--.*$/gm, "");
+  const block = activeSql.match(/insert into private\.reserved_usernames \(name\) values\s*\(([\s\S]*?)\);/);
   if (!block) return [];
   return [...block[1].matchAll(/'([^']*)'/g)].map((m) => m[1]).sort();
 }
@@ -33,8 +34,19 @@ describe("reserved usernames", () => {
     expect(listed).toEqual(derived);
   });
 
+  it("recognizes single-quoted route paths too", () => {
+    expect(routeFirstSegments("route('gallery', 'routes/gallery.tsx')")).toEqual(["gallery"]);
+  });
+
   it("the migration seeds exactly the reserved list", () => {
     expect(seededNames(migrationSource)).toEqual([...RESERVED_USERNAMES].sort());
+  });
+
+  it("ignores commented-out seed values", () => {
+    expect(seededNames("insert into private.reserved_usernames (name) values\n  -- ('admin'),\n  ('gallery');"))
+      .toEqual(["gallery"]);
+    expect(seededNames("insert into private.reserved_usernames (name) values ('gallery'), -- ('admin')\n ('vault');"))
+      .toEqual(["gallery", "vault"]);
   });
 });
 
