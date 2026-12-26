@@ -5,12 +5,12 @@
 export const ROUTE_RESERVED_USERNAMES = [
   "showcase", "shared", "unlock", "learn-piano", "music-library", "cookie-jar", "stickers",
   "item", "vault", "tools", "profile", "chat", "graph", "messages", "discover", "connections",
-  "word-graphs", "draw", "compose", "market", "feed",
+  "word-graphs", "draw", "compose", "market", "feed", "me",
 ] as const;
 
 export const FUTURE_RESERVED_USERNAMES = [
   "about", "admin", "api", "auth", "block", "blocks", "billing", "edit", "friends", "help",
-  "home", "inbox", "landing", "login", "logout", "me", "new", "not-found", "notifications",
+  "home", "inbox", "landing", "login", "logout", "new", "not-found", "notifications",
   "null", "onboarding", "privacy", "root", "search", "settings", "sign-in", "sign-out",
   "sign-up", "signup", "support", "system", "terms", "undefined", "user", "users", "well-known",
 ] as const;
