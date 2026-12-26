@@ -27,9 +27,32 @@ export function hasAccountSession(): boolean {
   }
 }
 
+/** Re-reads the sign-in gate when another tab signs in or out, or this tab is shown again. */
+export function subscribeAccountSession(changed: () => void): () => void {
+  window.addEventListener("storage", changed);
+  window.addEventListener("focus", changed);
+  return () => {
+    window.removeEventListener("storage", changed);
+    window.removeEventListener("focus", changed);
+  };
+}
+
+/** Drops this browser's account sign-in without contacting the server. */
+export function forgetAccountSession(): void {
+  try {
+    localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+    localStorage.removeItem(`${ACCOUNT_STORAGE_KEY}-code-verifier`);
+  } catch {
+    // Blocked storage never held a session.
+  }
+}
+
 /** The vault's public identity, with its own signature tying it to this account. */
 export async function publicIdentity(vault: UnlockedVault, userId: string): Promise<PublicIdentity> {
-  const settings = await ensureAuthorId(vault, await loadSettings(vault), newItemId);
+  // Read back what was stored: if another tab created these first or last, upload what the vault kept.
+  await ensureAuthorId(vault, await loadSettings(vault), newItemId);
+  await loadOrCreateShareIdentity(vault);
+  const settings = await loadSettings(vault);
   const identity = await loadOrCreateShareIdentity(vault);
   const authorId = settings.authorId as string;
   const signingKey = encodeBase64(identity.publicKey);
