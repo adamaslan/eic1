@@ -25,6 +25,8 @@ import { Window } from "~/ui95/Window";
 import { downloadTextFile } from "~/platform/download";
 import { useSessionStore } from "~/platform/session";
 import { useSocial } from "~/platform/use-social";
+import { AccountPanel } from "~/components/account-panel";
+import { accountsAvailable, hasAccountSession } from "~/platform/account";
 import { newItemId } from "~/platform/vault-service";
 import { isFetchExhausted, retryConnectionFailedChunks, syncAllNormally } from "~/platform/sync-actions";
 
@@ -389,6 +391,17 @@ export default function Connections() {
 
   return (
     <div className="flex flex-col gap-3">
+      {accountsAvailable && (
+        <Window title="Friends on every device">
+          {hasAccountSession() ? (
+            <AccountPanel />
+          ) : (
+            <p className="text-[12px]">
+              <Link to="/me" className="text-[var(--w95-link)] underline">Sign in with Google</Link> to get a username and keep friends on your phone and computer.
+            </p>
+          )}
+        </Window>
+      )}
       <Window title="Your handle">
         <form onSubmit={saveHandle} className="flex flex-col gap-2 text-[12px]">
           <p>Connections see this name next to your posts and likes. It is not tied to your passphrase.</p>
