@@ -37,6 +37,14 @@ create table public.connections (
 create index connections_b on public.connections (user_b);
 create index connections_requested on public.connections (requested_by, requested_at);
 
+-- Mutable connection rows cannot serve as request-rate history: withdrawals and removals must not
+-- restore a caller's quota. Keep only admitted request timestamps for the rolling daily limit.
+create table private.connection_request_events (
+  requester uuid not null references auth.users(id) on delete cascade,
+  requested_at timestamptz not null default now()
+);
+create index connection_request_events_window on private.connection_request_events (requester, requested_at);
+
 create table public.blocks (
   blocker uuid not null references auth.users(id) on delete cascade,
   blocked uuid not null references auth.users(id) on delete cascade,
@@ -109,6 +117,7 @@ create trigger profiles_username before insert or update of username on public.p
 
 create function private.limit_messages() returns trigger
 language plpgsql security definer set search_path = '' as $$ begin
+  perform pg_advisory_xact_lock(hashtextextended(new.sender::text, 2));
   if (select count(*) from public.messages where sender = new.sender and created_at > now() - interval '1 minute') >= 60
   then raise exception 'rate_limited' using errcode = 'P0001'; end if; return new; end $$;
 create trigger messages_limit before insert on public.messages
@@ -129,24 +138,34 @@ create trigger messages_announce after insert or update on public.messages
 -- Friend actions. auth.uid() is always the actor; no function takes "who am I" as input.
 create function private.request_connection(target uuid) returns text
 language plpgsql security definer set search_path = '' as $$
-declare me uuid := auth.uid(); a uuid := least(me, target); b uuid := greatest(me, target); row_ public.connections;
+declare me uuid := auth.uid(); a uuid := least(me, target); b uuid := greatest(me, target); row_ public.connections; created_ boolean; n integer;
 begin
   if me is null or target is null or me = target then raise exception 'not_allowed' using errcode = 'P0001'; end if;
   if not exists (select 1 from public.profiles where user_id = me) then raise exception 'profile_required' using errcode = 'P0001'; end if;
-  -- Same answer for a missing person and a block, so a block is not disclosed.
-  if private.is_blocked(me, target) or not exists (select 1 from public.profiles where user_id = target) then
+  if not exists (select 1 from public.profiles where user_id = target) then
     raise exception 'unavailable' using errcode = 'P0001'; end if;
-  perform pg_advisory_xact_lock(hashtextextended(me::text, 0));
-  if (select count(*) from public.connections where requested_by = me and requested_at > now() - interval '1 day') >= 30 then
-    raise exception 'rate_limited' using errcode = 'P0001'; end if;
+  -- Pair lock orders requests and blocks. Re-check only after acquiring it so a committed block
+  -- cannot race with a pending request inserted after the blocker deleted the old row.
+  perform pg_advisory_xact_lock(hashtextextended(a::text || ':' || b::text, 3));
+  -- Same answer for a missing person and a block, so a block is not disclosed.
+  if private.is_blocked(me, target) then raise exception 'unavailable' using errcode = 'P0001'; end if;
   insert into public.connections (user_a, user_b, requested_by, status) values (a, b, me, 'pending') on conflict do nothing;
+  get diagnostics n = row_count;
+  created_ := n = 1;
   select * into row_ from public.connections where user_a = a and user_b = b for update;
   if row_.status = 'accepted' then return 'accepted'; end if;
+  -- A retry of an unchanged pending request does not consume quota or re-notify its recipient.
+  if not created_ and row_.requested_by = me and row_.status = 'pending' then return 'pending'; end if;
   if row_.requested_by <> me and row_.status = 'pending' then
     update public.connections set status = 'accepted', declined = false, accepted_at = now() where user_a = a and user_b = b;
     perform realtime.send('{}'::jsonb, 'connections', 'user:' || target, true);
     return 'accepted';
   end if;
+  perform pg_advisory_xact_lock(hashtextextended(me::text, 0));
+  delete from private.connection_request_events where requester = me and requested_at <= now() - interval '1 day';
+  if (select count(*) from private.connection_request_events where requester = me) >= 30 then
+    raise exception 'rate_limited' using errcode = 'P0001'; end if;
+  insert into private.connection_request_events (requester) values (me);
   if row_.requested_by <> me then  -- they withdrew earlier; this is a fresh request from me
     update public.connections set requested_by = me, status = 'pending', declined = false, requested_at = now() where user_a = a and user_b = b;
   elsif row_.status = 'withdrawn' then
@@ -191,13 +210,18 @@ language plpgsql security definer set search_path = '' as $$
 declare me uuid := auth.uid();
 begin
   if me is null or other = me then raise exception 'not_allowed' using errcode = 'P0001'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(least(me, other)::text || ':' || greatest(me, other)::text, 3));
   insert into public.blocks (blocker, blocked) values (me, other) on conflict do nothing;
   delete from public.connections where user_a = least(me, other) and user_b = greatest(me, other);
 end $$;
 
 create function private.unblock_person(other uuid) returns void
-language sql security definer set search_path = '' as $$
-  delete from public.blocks where blocker = auth.uid() and blocked = other $$;
+language plpgsql security definer set search_path = '' as $$
+declare me uuid := auth.uid();
+begin
+  perform pg_advisory_xact_lock(hashtextextended(least(me, other)::text || ':' || greatest(me, other)::text, 3));
+  delete from public.blocks where blocker = me and blocked = other;
+end $$;
 
 create function private.my_connections() returns table (peer_id uuid, state text, since timestamptz)
 language sql stable security definer set search_path = '' as $$
@@ -230,6 +254,7 @@ begin
   if not exists (select 1 from public.vault_headers where user_id = me) then raise exception 'no_vault' using errcode = 'P0001'; end if;
   if expected = 0 then
     perform pg_advisory_xact_lock(hashtextextended(me::text, 1));
+    if exists (select 1 from public.vault_records where user_id = me and record_key = k) then return null; end if;
     if (select count(*) from public.vault_records where user_id = me) >= 5000 then raise exception 'vault_full' using errcode = 'P0001'; end if;
     insert into public.vault_records (user_id, record_key, blob) values (me, k, b) on conflict do nothing returning version into v;
   else
@@ -293,6 +318,7 @@ create policy own_channel on realtime.messages for select to authenticated
   using ((select realtime.topic()) = 'user:' || (select auth.uid())::text);
 
 revoke execute on all functions in schema private from public, anon;
+revoke all on private.connection_request_events from public, anon, authenticated;
 revoke execute on function public.request_connection(uuid), public.respond_connection(uuid, boolean), public.remove_connection(uuid),
   public.block_person(uuid), public.unblock_person(uuid), public.my_connections(), public.find_username(text),
   public.mark_delivered(uuid[]), public.put_vault_record(text, text, bigint) from public, anon;
@@ -304,8 +330,6 @@ grant execute on function private.can_see_profile(uuid, uuid, boolean), private.
   public.request_connection(uuid), public.respond_connection(uuid, boolean), public.remove_connection(uuid),
   public.block_person(uuid), public.unblock_person(uuid), public.my_connections(), public.find_username(text),
   public.mark_delivered(uuid[]), public.put_vault_record(text, text, bigint) to authenticated;
-commit;
-
 -- Seed: reserved usernames. Generated from packages/social/src/reserved-usernames.ts;
 -- the test in that folder fails if the two lists differ.
 insert into private.reserved_usernames (name) values
@@ -366,3 +390,4 @@ insert into private.reserved_usernames (name) values
   ('vault'),
   ('well-known'),
   ('word-graphs');
+commit;
