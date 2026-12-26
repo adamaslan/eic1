@@ -6,7 +6,7 @@ import { Button95 } from "~/ui95/Button95";
 import { Window } from "~/ui95/Window";
 import { downloadBackup, deleteRemoteBackup, generateRecoveryCode, isRecoveryCode, syncAvailable, uploadBackup } from "~/platform/backup-sync";
 import { loadBookmark, forgetBookmark, formatTime } from "~/platform/cassette-bookmark";
-import { ERASE_CONFIRMATION, clearPreferences, eraseVault, forgetRememberedAccess } from "~/platform/cookie-jar-actions";
+import { ERASE_CONFIRMATION, browserStore, clearPreferences, eraseVault, forgetRememberedAccess } from "~/platform/cookie-jar-actions";
 import { PRESETS, purposeEnabled, useCookieJarStore, type Audience, type DeviceMemory, type PresetId } from "~/platform/cookie-jar-store";
 import { downloadTextFile } from "~/platform/download";
 import { forgetDesk, loadDesk, saveDesk, toggleTray, type Desk } from "~/platform/desk-memory";
@@ -176,7 +176,7 @@ export default function CookieJar() {
 
           <Section title="Actions (each one says exactly what it touches)">
             <div className="flex flex-col gap-1">
-              <div><Button95 onClick={() => { const r = clearPreferences(window.localStorage, window.sessionStorage); setDesk({ tray: [], lastTool: null }); setKept([]); setNotice(`Cleared ${r.removed.length} preference item(s). Your vault, remembered access and lock were not touched.`); refresh(); }}>Clear preferences</Button95> <span className="text-[11px]">Look, desk, bookmark, postcards, map layout. Never your vault or login.</span></div>
+              <div><Button95 onClick={() => { const r = clearPreferences(browserStore("localStorage"), browserStore("sessionStorage")); setDesk({ tray: [], lastTool: null }); setKept([]); setNotice(`Cleared ${r.removed.length} preference item(s). Your vault, remembered access and lock were not touched.`); refresh(); }}>Clear preferences</Button95> <span className="text-[11px]">Look, desk, bookmark, postcards, map layout. Never your vault or login.</span></div>
               <div><Button95 onClick={() => void run("Forget remembered access", async () => { await forgetRememberedAccess({ clearSession: () => clearSession(), lock: () => useSessionStore.getState().lock() }); return "Remembered access forgotten and every open tab locked. You will need your passphrase to open the vault again. Your vault content was not touched."; })}>Forget remembered access</Button95> <span className="text-[11px]">Deletes the saved unlock key and locks all open tabs. Vault content stays.</span></div>
               <div><Link className="underline" to="/feed">Review shared links</Link> <span className="text-[11px]">Each post shows its own link state and a revoke button. Revoking stops future opens; it cannot delete copies people already have.</span></div>
               <div><Button95 disabled={!vault} onClick={() => void run("Export", async () => { downloadTextFile("eic-vault-backup.json", await vaultExport()); return "Encrypted backup downloaded. It still needs your passphrase to open."; })}>Export encrypted backup</Button95> <span className="text-[11px]">Reads your vault; writes nothing here.{vault ? "" : " Unlock first."}</span></div>
@@ -254,7 +254,7 @@ function SyncSection({ vaultReady, setNotice, run }: { vaultReady: boolean; setN
   const usable = isRecoveryCode(code.trim());
   return (
     <Section title="Encrypted backup sync (optional, off until you switch it on above)">
-      <p>Uploads your already-encrypted vault backup so you can recover on another device. The host holds ciphertext only and keeps it 30 days. You hold the recovery code; EIC never stores it.</p>
+      <p>Uploads your already-encrypted vault backup so you can recover on another device. Your content stays encrypted. The host can see the number, ids and types of records, dates and key settings. A backup stops being available after 30 days. You hold the recovery code; EIC never stores it.</p>
       {!enabled && <p className="text-[11px]">Switch on "Encrypted backup sync" in the list above to use this.</p>}
       <Button95 disabled={!enabled} onClick={() => { const next = generateRecoveryCode(); setFresh(next); setCode(next); }}>Make a new recovery code</Button95>
       {fresh && <p role="alert" className="bg-[#ffffe1] p-1">Write this down now. It is shown once and not saved: <code>{fresh}</code></p>}
@@ -264,7 +264,7 @@ function SyncSection({ vaultReady, setNotice, run }: { vaultReady: boolean; setN
         <Button95 disabled={!enabled || !usable} onClick={() => void run("Restore", async () => { const got = await downloadBackup(code.trim()); if (!got.ok) return got.message; const result = await vaultImport(got.text); return `Restored ${result.records} record(s). Unlock with your passphrase.`; })}>Restore backup</Button95>
         <Button95 disabled={!enabled || !usable} onClick={() => void run("Delete", async () => { const out = await deleteRemoteBackup(code.trim()); return out.ok ? "Hosted backup deleted." : out.message; })}>Delete hosted backup</Button95>
       </div>
-      {!vaultReady && <p className="text-[11px]">Unlock your vault to upload. Restoring replaces the vault on this device, so export a backup first.</p>}
+      {!vaultReady && <p className="text-[11px]">Unlock your vault to upload. Restore works only on a device with no vault. It never replaces one.</p>}
     </Section>
   );
 }

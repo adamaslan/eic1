@@ -1,3 +1,4 @@
+import { memoryPrefKeys, removeMemoryPref } from "./local-pref";
 import { rowsFor, webStorageRefs, PROTECTED_KEYS, refMatches } from "./purpose-registry";
 
 // The five Cookie Jar actions. Each names exactly the registry rows it touches (I-1).
@@ -18,6 +19,15 @@ function keysOf(store: KeyValueStore): string[] {
   return keys;
 }
 
+/** A browser store, or null when the browser blocks storage (merely reading the property throws). */
+export function browserStore(kind: "localStorage" | "sessionStorage"): KeyValueStore | null {
+  try {
+    return window[kind];
+  } catch {
+    return null;
+  }
+}
+
 export interface ClearReport {
   removed: string[];
   /** Keys that matched a protected security row and were left alone. */
@@ -29,11 +39,12 @@ export interface ClearReport {
  * A key that is protected (vault, session, lock, activity) is never removed even if a
  * registry mistake listed it, so I-1 holds by construction and by test.
  */
-export function clearPreferences(local: KeyValueStore, session: KeyValueStore): ClearReport {
+export function clearPreferences(local: KeyValueStore | null, session: KeyValueStore | null): ClearReport {
   const refs = webStorageRefs(rowsFor("clear-preferences"));
   const removed: string[] = [];
   const kept: string[] = [];
   for (const [kind, store] of [["localStorage", local], ["sessionStorage", session]] as const) {
+    if (!store) continue;
     for (const key of keysOf(store)) {
       if (!refs.some((ref) => refMatches(ref, kind, key))) continue;
       if (PROTECTED_KEYS.includes(key)) {
@@ -47,6 +58,12 @@ export function clearPreferences(local: KeyValueStore, session: KeyValueStore): 
         // Blocked storage: nothing to clear, and nothing we would claim to have cleared.
       }
     }
+  }
+  // Values that fell back to memory must go too, or they reappear on the next read.
+  for (const key of memoryPrefKeys()) {
+    if (PROTECTED_KEYS.includes(key) || !refs.some((ref) => refMatches(ref, ref.kind, key))) continue;
+    removeMemoryPref(key);
+    if (!removed.includes(key)) removed.push(key);
   }
   return { removed, kept };
 }
