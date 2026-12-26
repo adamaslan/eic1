@@ -44,6 +44,18 @@ export default function ItemDetail({ params }: Route.ComponentProps) {
     }
   }
 
+  async function shareJson(item: Item, allItems: Item[]) {
+    if (!vault) return;
+    setShareNote(null);
+    try {
+      const { text } = await buildShareBundle(vault, social.settings, allItems, new Date(), { onlyPostId: item.id });
+      const outcome = await sharePostFile(`eic-post-${item.id}.json`, item.title, text, "json");
+      setShareNote(outcome === "cancelled" ? "Share cancelled." : "JSON share file " + outcome + ". Your friend can import it in Connections.");
+    } catch (caught) {
+      setShareNote(caught instanceof AppError ? caught.message : "That could not be shared. Please try again.");
+    }
+  }
+
   async function share(item: Item, allItems: Item[]) {
     if (!vault) return;
     setShareNote(null);
@@ -116,9 +128,10 @@ export default function ItemDetail({ params }: Route.ComponentProps) {
       if (caught instanceof AppError && caught.message.startsWith("The share service")) {
         try {
           const outcome = await sharePostFile(`eic-post-${item.id}.json`, item.title, text);
-          if (outcome === "shared") setShareNote("The link service was unreachable, so this went out as the share file instead. Shared.");
-          else if (outcome === "copied") setShareNote("The link service was unreachable, so the share file was copied instead. Paste it into a message; your friend can paste it into Connections to import it.");
-          else if (outcome === "downloaded") setShareNote("The link service was unreachable, so this was downloaded as a file instead. Send it to your friend to import in Connections.");
+          if (outcome === "shared") setShareNote("The link service was unreachable, so a readable HTML file was shared instead.");
+          else if (outcome === "copied") setShareNote("The link service was unreachable, so the post text was copied instead. Paste it into a message (photos are not included).");
+          else if (outcome === "downloaded") setShareNote("The link service was unreachable, so a readable HTML file was downloaded instead. Open it in a browser to see the post and photos.");
+          else if (outcome === "cancelled") setShareNote("Share cancelled.");
         } catch (fallback) {
           setShareNote(fallback instanceof AppError ? fallback.message : "That could not be shared. Please try again.");
         }
@@ -129,9 +142,10 @@ export default function ItemDetail({ params }: Route.ComponentProps) {
     if (!RELAY_ENABLED) {
       try {
         const outcome = await sharePostFile(`eic-post-${item.id}.json`, item.title, text);
-        if (outcome === "shared") setShareNote("Shared.");
-        else if (outcome === "copied") setShareNote("Copied. Paste it into a message; your friend can paste it into Connections to import it.");
-        else if (outcome === "downloaded") setShareNote("Downloaded as a file. Send it to your friend to import in Connections.");
+        if (outcome === "shared") setShareNote("Shared as a readable HTML file.");
+        else if (outcome === "copied") setShareNote("Copied. Paste it into a message. Only the post text was copied; photos are not included.");
+        else if (outcome === "downloaded") setShareNote("Downloaded as a readable HTML file. Open it in a browser to see the post and photos.");
+        else if (outcome === "cancelled") setShareNote("Share cancelled.");
       } catch (caught) {
         setShareNote(caught instanceof AppError ? caught.message : "That could not be shared. Please try again.");
       }
@@ -216,7 +230,7 @@ export default function ItemDetail({ params }: Route.ComponentProps) {
             <Button95
               onClick={() => share(item, state.items)}
               disabled={!social.settingsReady}
-              title="Publishes this one post behind a short link whose preview shows its photo and text, even while it is Private here. Pressing it is the consent; revoke anytime."
+              title={RELAY_ENABLED ? "Shares a link showing this post and its photos. If the service is unavailable, shares a readable file." : "Shares a readable file with this post and its photos, or copies its text."}
             >
               ↗ Share
             </Button95>
@@ -268,6 +282,15 @@ export default function ItemDetail({ params }: Route.ComponentProps) {
             Sharing sends this post outside your vault, even while it is Private. What you send is <b>not encrypted</b>:
             anyone who gets it can read it.
           </p>
+        )}
+        {item.authorId === null && (
+          <details>
+            <summary className="cursor-pointer">Advanced sharing</summary>
+            <p>JSON is for importing this post into another vault through Connections.</p>
+            <Button95 onClick={() => shareJson(item, state.items)} disabled={!social.settingsReady}>
+              Share JSON file
+            </Button95>
+          </details>
         )}
         {shareNote && <p role="status" className="text-[11px]">{shareNote}</p>}
         {item.authorId === null && !social.settings.handle && (

@@ -1,11 +1,17 @@
+import { readablePost } from "./readable-post";
+
 export type ShareOutcome = "shared" | "copied" | "downloaded" | "cancelled";
 
 /**
- * Sends a share file the easiest way this browser allows: the native share sheet with the JSON as a
- * file, else the JSON text on the clipboard, else a download.
+ * Shares a readable document, with plain text for clipboard fallback.
+ * JSON is an explicit advanced option for importing into another vault.
  */
-export async function sharePostFile(filename: string, title: string, text: string): Promise<ShareOutcome> {
-  const file = new File([text], filename, { type: "application/json" });
+export async function sharePostFile(filename: string, title: string, text: string, format: "html" | "json" = "html"): Promise<ShareOutcome> {
+  const readable = format === "html" ? readablePost(text) : null;
+  const contents = readable?.html ?? text;
+  const mime = readable ? "text/html;charset=utf-8" : "application/json";
+  const outputName = readable ? filename.replace(/\.json$/, ".html") : filename;
+  const file = new File([contents], outputName, { type: mime });
   if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title });
@@ -15,11 +21,11 @@ export async function sharePostFile(filename: string, title: string, text: strin
     }
   }
   try {
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(readable?.text ?? text);
     return "copied";
   } catch {
     const { downloadTextFile } = await import("./download");
-    downloadTextFile(filename, text);
+    downloadTextFile(outputName, contents, mime);
     return "downloaded";
   }
 }

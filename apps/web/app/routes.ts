@@ -8,6 +8,7 @@ export default [
     route("market", "routes/market.tsx"),
     route("compose", "routes/compose.tsx"),
     route("draw", "routes/draw.tsx"),
+    route("word-graphs", "routes/word-graphs.tsx"),
     route("connections", "routes/connections.tsx"),
     route("discover", "routes/discover.tsx"),
     route("messages", "routes/messages.tsx"),
