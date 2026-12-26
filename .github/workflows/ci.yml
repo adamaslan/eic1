@@ -16,6 +16,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Every pull request runs the same three gates as a merge: lint, types and unit tests.
+  # Added for the social backend (stage 0); the manual jobs below stay for full local runs.
+  checks:
+    name: lint, typecheck and unit tests
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck --workspace web
+      - run: npm test
+
   lint:
     # Relevant tests and real app build run locally before publication.
     if: github.event_name == 'workflow_dispatch' && inputs.run_local_suites
