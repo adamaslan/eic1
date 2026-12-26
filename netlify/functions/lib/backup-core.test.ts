@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { BACKUP_FORMAT, BACKUP_RETENTION_DAYS, MAX_BACKUP_BYTES, MAX_BACKUP_COUNT, WRITE_RATE_LIMIT, BackupError, deleteBackup, getBackup, putBackup, sweepExpiredBackups } from "./backup-core.ts";
+import { BACKUP_FORMAT, BACKUP_RECORD_KINDS, MAX_KDF_ITERATIONS, BACKUP_RETENTION_DAYS, MAX_BACKUP_BYTES, MAX_BACKUP_COUNT, WRITE_RATE_LIMIT, BackupError, deleteBackup, getBackup, putBackup, sweepExpiredBackups } from "./backup-core.ts";
 import type { ShareStore } from "./share-core.ts";
 import { SubtleCryptoPort } from "@veil/crypto";
-import { createVault, exportBackup } from "@veil/vault";
+import { MAX_SUPPORTED_KDF_ITERATIONS, RecordKindSchema } from "@veil/core";
+import { createVault, exportBackup, importBackup } from "@veil/vault";
 import { MemoryStore } from "../../../packages/vault/src/memory-store";
 
 function memoryStore(): ShareStore & { data: Map<string, { body: string; meta: Record<string, string>; etag: string }> } {
@@ -24,10 +25,12 @@ function memoryStore(): ShareStore & { data: Map<string, { body: string; meta: R
 }
 const secret = (c: string) => c.repeat(43).slice(0, 43);
 const NOW = new Date("2026-11-27T12:00:00Z");
+const b64 = (bytes: number) => Buffer.alloc(bytes, 1).toString("base64");
+const sealed = { iv: b64(12), ciphertext: b64(16) };
 const envelope = {
   format: BACKUP_FORMAT, version: 1, exportedAt: "2026-11-27T12:00:00.000Z",
-  meta: { v: 1, kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 600000, salt: "AAAA" }, verifier: { iv: "AAAA", ciphertext: "AAAA" }, createdAt: "2026-11-27T12:00:00.000Z" },
-  records: [{ v: 1, id: "r1", kind: "journal", iv: "AAAA", ciphertext: "AAAA" }],
+  meta: { v: 1, kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 600000, salt: b64(16) }, verifier: sealed, createdAt: "2026-11-27T12:00:00.000Z" },
+  records: [{ v: 1, id: "r1", kind: "journal", ...sealed }],
 };
 const body = JSON.stringify(envelope);
 const code = async (p: Promise<unknown>) => p.then(() => 0, (e: unknown) => (e instanceof BackupError ? e.status : -1));
@@ -95,7 +98,59 @@ describe("backup core", () => {
     await putBackup(store, secret("a"), body, NOW, "ip");
     const after = new Date(NOW.getTime() + (BACKUP_RETENTION_DAYS + 1) * 86400000);
     expect(await getBackup(store, secret("a"), after)).toBeNull();
-    expect([...store.data.keys()].filter((k) => k.startsWith("backups/"))).toHaveLength(0);
+    const [left] = [...store.data.entries()].filter(([k]) => k.startsWith("backups/")).map(([, v]) => v);
+    expect(left).toMatchObject({ body: "", meta: { bytes: "0", emptied: "1" } });
+    expect(await deleteBackup(store, secret("a"))).toBe("missing");
+    expect((await putBackup(store, secret("a"), body, after, "ip")).replaced).toBe(false);
+    expect(await getBackup(store, secret("a"), after)).toBe(body);
+  });
+  it.each(["read", "sweep"])("keeps a renewal saved while an expiry %s is in progress", async (path) => {
+    const store = memoryStore();
+    await putBackup(store, secret("a"), body, NOW, "ip");
+    const after = new Date(NOW.getTime() + (BACKUP_RETENTION_DAYS + 1) * 86400000);
+    let renewed = false;
+    const racing: ShareStore = { ...store, async get(key) {
+      const seen = await store.get(key);
+      if (!renewed && key.startsWith("backups/")) { renewed = true; await putBackup(store, secret("a"), body, after, "ip"); }
+      return seen;
+    } };
+    if (path === "read") await getBackup(racing, secret("a"), after);
+    else expect(await sweepExpiredBackups(racing, after)).toBe(0);
+    expect(renewed).toBe(true);
+    expect(await getBackup(store, secret("a"), after)).toBe(body);
+  });
+  it("stores only the checked serialization, and counts its bytes", async () => {
+    const store = memoryStore();
+    const sneaky = ` ${body.replace('"version":1', '"version":"synthetic plaintext","version":1')} `;
+    const receipt = await putBackup(store, secret("a"), sneaky, NOW, "ip");
+    expect(await getBackup(store, secret("a"), NOW)).toBe(body);
+    expect(receipt.bytes).toBe(Buffer.byteLength(body));
+  });
+  it("mirrors the vault's record kinds and key-derivation limit", () => {
+    expect([...BACKUP_RECORD_KINDS].sort()).toEqual([...RecordKindSchema.options].sort());
+    expect(MAX_KDF_ITERATIONS).toBe(MAX_SUPPORTED_KDF_ITERATIONS);
+  });
+  it("agrees with the restore path on which envelopes are valid", async () => {
+    const [record] = envelope.records;
+    const meta = envelope.meta;
+    const cases: [boolean, unknown][] = [
+      [true, envelope],
+      [true, { ...envelope, records: [{ ...record, id: "i".repeat(201) }] }],
+      [true, { ...envelope, meta: { ...meta, createdAt: "" } }],
+      [false, { ...envelope, records: [{ ...record, kind: "synthetic" }] }],
+      [false, { ...envelope, records: [{ ...record, id: "" }] }],
+      [false, { ...envelope, records: [record, record] }],
+      [false, { ...envelope, records: [{ ...record, iv: b64(3) }] }],
+      [false, { ...envelope, records: [{ ...record, ciphertext: b64(15) }] }],
+      [false, { ...envelope, meta: { ...meta, kdf: { ...meta.kdf, salt: b64(3) } } }],
+      [false, { ...envelope, meta: { ...meta, kdf: { ...meta.kdf, iterations: MAX_KDF_ITERATIONS + 1 } } }],
+    ];
+    for (const [valid, value] of cases) {
+      const text = JSON.stringify(value);
+      const restored = await importBackup({ store: new MemoryStore(), crypto: new SubtleCryptoPort() }, text).then(() => true, () => false);
+      expect(restored).toBe(valid);
+      expect(await code(putBackup(memoryStore(), secret("a"), text, NOW, "c"))).toBe(valid ? 0 : 400);
+    }
   });
   it("rate limits writes per client and does not limit other clients", async () => {
     const store = memoryStore();

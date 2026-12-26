@@ -76,8 +76,9 @@ Set `EIC_BACKUP_SYNC=on` (functions) and `VITE_EIC_BACKUP_SYNC=on` (app build) a
 vars scoped to production, then redeploy. While unset, every `/api/backup` method answers 404
 and the blob client is never resolved (regression-tested in `lib/backup-gate.test.ts`). The
 Cookie Jar hides the sync switch when the build flag is off. Revoking the vars and redeploying
-turns it off; stored backups stop being served but are NOT deleted. Delete the blobs or run
-`sweepExpiredBackups` to remove them.
+turns it off; stored backups stop being served but are NOT deleted. To remove
+them at once, delete the blobs. `sweepExpiredBackups` clears only backups already past their 30 days,
+and nothing runs it on a schedule.
 
 ### Free-tier shape ($0 today; plan terms can change, check Usage & billing)
 
@@ -85,7 +86,7 @@ turns it off; stored backups stop being served but are NOT deleted. Delete the b
 |---|---|
 | Per backup | 2 MB |
 | Backups total | 200, and 100 MB total |
-| Retention | 30 days from the last upload (an upload renews it; expired entries are removed on read) |
+| Retention | 30 days from the last upload (an upload renews it; expired content is removed on read) |
 | Writes | 6 per hour per connection, compare-and-swap counter |
 
 Uses one `encrypted-backups` blob store and function invocations only. No database, no new
@@ -96,6 +97,8 @@ service, no sign-up.
 - Global count/byte accounting is read-then-write, not one transaction: two simultaneous first
   uploads can briefly exceed the caps by a small margin. Caps are far below plan limits, so this
   is a budget overshoot, not a correctness bug, but it needs a reservation design before heavy use.
+- Expiry leaves an empty marker under the hashed key, because the store cannot delete only the version
+  it checked. Markers hold no backup data and do not count toward the caps.
 - Reads are unmetered per link, like shares. The secret is 256 bits, so guessing is not the risk;
   a widely copied recovery code can cost bandwidth.
 - No scheduled sweep ships. `sweepExpiredBackups` exists and is tested; running it on a schedule

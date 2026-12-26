@@ -1,14 +1,14 @@
 /**
  * Encrypted backup sync core (Cookie Jar P3). The server stores an opaque, already-encrypted
- * vault backup and nothing else: it never sees the passphrase or any plaintext. Access is by
- * a random recovery secret the owner holds; only its SHA-256 is stored, so a leaked blob store
- * cannot be read back by key. Free-tier shape: small per-backup cap, global caps, 30-day expiry.
+ * vault backup. It never sees the passphrase or any vault content, but the envelope's record
+ * ids, kinds, count, timestamps and key settings are readable. Access is by a random recovery
+ * secret the owner holds; only its SHA-256 is stored, so a leaked blob store cannot be read back by key. Free-tier shape: small per-backup cap, global caps, 30-day expiry.
  *
  * Pure of platform code: the blob store is injected, so this file is fully testable and the
  * function wrapper stays inert (and never resolves @netlify/blobs) while the gate is off.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
-import type { ShareStore } from "./share-core.ts";
+import type { ShareStore, ShareStoreEntry } from "./share-core.ts";
 
 export const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
 export const BACKUP_RETENTION_DAYS = 30;
@@ -19,6 +19,12 @@ export const WRITE_RATE_WINDOW_MS = 60 * 60 * 1000;
 export const BACKUP_FORMAT = "eic-vault";
 /** Exports made before the EIC rename. importBackup still reads both. */
 const LEGACY_BACKUP_FORMAT = "veil95-vault";
+/**
+ * Mirrors RecordKindSchema and MAX_SUPPORTED_KDF_ITERATIONS in packages/core/src/model.ts, kept
+ * local so the function bundle needs no workspace package. A test fails if they drift.
+ */
+export const BACKUP_RECORD_KINDS: readonly string[] = ["item", "media", "thumb", "settings", "connection", "note", "journal", "identity", "chat", "profile", "calendar", "chore", "playlist"];
+export const MAX_KDF_ITERATIONS = 1_200_000;
 
 export class BackupError extends Error {
   status: number;
@@ -44,30 +50,44 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 const hasExactly = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   isObject(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const isBase64 = (value: unknown): value is string => typeof value === "string" && value.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(value);
+const byteLength = (value: unknown): number => (isBase64(value) ? Buffer.from(value, "base64").byteLength : -1);
 const isShort = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
 
-/** Mirrors BackupSchema in packages/vault/src/backup.ts, and refuses any extra field. */
+/** Accepts what importBackup in packages/vault/src/backup.ts can restore, and refuses any extra field. */
 function isVaultEnvelope(value: unknown): boolean {
   if (!hasExactly(value, ["format", "version", "exportedAt", "meta", "records"])) return false;
   if (value.format !== BACKUP_FORMAT && value.format !== LEGACY_BACKUP_FORMAT) return false;
   if (value.version !== 1 || !isShort(value.exportedAt) || !Array.isArray(value.records)) return false;
   const meta = value.meta;
-  if (!hasExactly(meta, ["v", "kdf", "verifier", "createdAt"]) || meta.v !== 1 || !isShort(meta.createdAt)) return false;
+  if (!hasExactly(meta, ["v", "kdf", "verifier", "createdAt"]) || meta.v !== 1 || typeof meta.createdAt !== "string") return false;
   const kdf = meta.kdf;
   if (!hasExactly(kdf, ["name", "hash", "iterations", "salt"]) || kdf.name !== "PBKDF2" || kdf.hash !== "SHA-256") return false;
-  if (!Number.isInteger(kdf.iterations) || Number(kdf.iterations) <= 0 || !isBase64(kdf.salt)) return false;
-  const verifier = meta.verifier;
-  if (!hasExactly(verifier, ["iv", "ciphertext"]) || !isBase64(verifier.iv) || !isBase64(verifier.ciphertext)) return false;
-  return value.records.every((record) => hasExactly(record, ["v", "id", "kind", "iv", "ciphertext"]) &&
-    record.v === 1 && isShort(record.id) && isShort(record.kind) && isBase64(record.iv) && isBase64(record.ciphertext));
+  if (!Number.isInteger(kdf.iterations) || Number(kdf.iterations) <= 0 || Number(kdf.iterations) > MAX_KDF_ITERATIONS || byteLength(kdf.salt) !== 16) return false;
+  if (!hasExactly(meta.verifier, ["iv", "ciphertext"]) || !isSealed(meta.verifier)) return false;
+  const ids = new Set<unknown>();
+  for (const record of value.records) {
+    if (!hasExactly(record, ["v", "id", "kind", "iv", "ciphertext"]) || record.v !== 1 || !isSealed(record)) return false;
+    if (typeof record.id !== "string" || record.id === "" || ids.has(record.id)) return false;
+    if (typeof record.kind !== "string" || !BACKUP_RECORD_KINDS.includes(record.kind)) return false;
+    ids.add(record.id);
+  }
+  return true;
+}
+
+/** AES-GCM sizes: a 12-byte IV and at least the 16-byte tag. */
+const isSealed = (value: Record<string, unknown>): boolean => byteLength(value.iv) === 12 && byteLength(value.ciphertext) >= 16;
+
+function requireSize(text: string): void {
+  if (Buffer.byteLength(text, "utf8") > MAX_BACKUP_BYTES) throw new BackupError("That backup is too large for free storage.", 413);
 }
 
 /**
- * The body must have exactly the shape of a vault export. This cannot prove that a field
- * holds ciphertext, only that no extra or wrongly shaped field is stored.
+ * Returns the text to store: the checked object serialized again, never the request text, because
+ * parsing hides duplicate member names. This cannot prove that a field holds ciphertext, only that
+ * no extra or wrongly shaped field is stored.
  */
-export function validateBackupBody(body: string): void {
-  if (Buffer.byteLength(body, "utf8") > MAX_BACKUP_BYTES) throw new BackupError("That backup is too large for free storage.", 413);
+export function validateBackupBody(body: string): string {
+  requireSize(body);
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
@@ -77,6 +97,9 @@ export function validateBackupBody(body: string): void {
   if (!isVaultEnvelope(parsed)) {
     throw new BackupError("That is not a vault backup.");
   }
+  const normalized = JSON.stringify(parsed);
+  requireSize(normalized);
+  return normalized;
 }
 
 /** Fixed-window per-client write limit using compare-and-swap, so concurrent writes cannot both pass. */
@@ -106,18 +129,30 @@ export async function checkWriteRate(store: ShareStore, client: string, now: Dat
   throw new BackupError("Backup rate accounting is busy. Try again later.", 503);
 }
 
+const isEmptied = (entry: ShareStoreEntry): boolean => entry.meta.emptied === "1";
+
+/**
+ * Drops an expired backup's content. The store can only delete by key, which could remove a renewal
+ * saved after `entry` was read, so this overwrites that exact version with an empty marker instead.
+ */
+async function emptyExpired(store: ShareStore, key: string, entry: ShareStoreEntry): Promise<boolean> {
+  if (!entry.etag) return false;
+  const result = await store.put(key, "", { bytes: "0", emptied: "1" }, { onlyIfMatch: entry.etag });
+  return result.modified;
+}
+
 interface Totals {
   count: number;
   bytes: number;
 }
 
-/** Sums every stored backup, expired or not, because expired bytes still use storage. Not one transaction with the write: see the README caveat. */
+/** Sums every stored backup, expired or not, because expired bytes still use storage. Emptied entries are skipped. Not one transaction with the write: see the README caveat. */
 async function totals(store: ShareStore, exceptKey: string): Promise<Totals> {
   const sum: Totals = { count: 0, bytes: 0 };
   for (const key of await store.list()) {
     if (!key.startsWith("backups/") || key === exceptKey) continue;
     const entry = await store.get(key);
-    if (!entry) continue;
+    if (!entry || isEmptied(entry)) continue;
     sum.count += 1;
     sum.bytes += Number(entry.meta.bytes) || 0;
   }
@@ -130,20 +165,21 @@ export interface BackupReceipt {
   replaced: boolean;
 }
 
-export async function putBackup(store: ShareStore, secretInput: string | null, body: string, now: Date, client: string): Promise<BackupReceipt> {
+export async function putBackup(store: ShareStore, secretInput: string | null, input: string, now: Date, client: string): Promise<BackupReceipt> {
   const secret = requireSecret(secretInput);
-  validateBackupBody(body);
+  const body = validateBackupBody(input);
   await checkWriteRate(store, client, now);
   const key = keyFor(secret);
   const bytes = Buffer.byteLength(body, "utf8");
   const others = await totals(store, key);
   const existing = await store.get(key);
-  if (!existing && others.count >= MAX_BACKUP_COUNT) throw new BackupError("Backup storage is full right now.", 507);
+  const replaced = existing !== null && !isEmptied(existing);
+  if (!replaced && others.count >= MAX_BACKUP_COUNT) throw new BackupError("Backup storage is full right now.", 507);
   if (others.bytes + bytes > MAX_BACKUP_STORE_BYTES) throw new BackupError("Backup storage is full right now.", 507);
   const expiresAt = new Date(now.getTime() + BACKUP_RETENTION_DAYS * DAY).toISOString();
   const result = await store.put(key, body, { bytes: String(bytes), expiresAt, secretHash: hashOf(secret) }, existing?.etag ? { onlyIfMatch: existing.etag } : { onlyIfNew: true });
   if (!result.modified) throw new BackupError("That backup changed while saving. Try again.", 409);
-  return { bytes, expiresAt, replaced: Boolean(existing) };
+  return { bytes, expiresAt, replaced };
 }
 
 function secretMatches(entry: { meta: Record<string, string> }, secret: string): boolean {
@@ -152,14 +188,14 @@ function secretMatches(entry: { meta: Record<string, string> }, secret: string):
   return stored.length === given.length && timingSafeEqual(stored, given);
 }
 
-/** Returns the stored ciphertext, or null if it is missing or expired (expired entries are removed). */
+/** Returns the stored ciphertext, or null if it is missing or expired (expired content is removed). */
 export async function getBackup(store: ShareStore, secretInput: string | null, now: Date): Promise<string | null> {
   const secret = requireSecret(secretInput);
   const key = keyFor(secret);
   const entry = await store.get(key);
   if (!entry || !secretMatches(entry, secret)) return null;
   if (Date.parse(entry.meta.expiresAt ?? "") <= now.getTime()) {
-    await store.delete(key);
+    await emptyExpired(store, key, entry);
     return null;
   }
   return entry.body;
@@ -174,16 +210,14 @@ export async function deleteBackup(store: ShareStore, secretInput: string | null
   return "deleted";
 }
 
-/** Removes expired backups. Bounded: touches only keys under backups/. */
+/** Removes the content of expired backups. Bounded: touches only keys under backups/. */
 export async function sweepExpiredBackups(store: ShareStore, now: Date): Promise<number> {
   let removed = 0;
   for (const key of await store.list()) {
     if (!key.startsWith("backups/")) continue;
     const entry = await store.get(key);
-    if (entry && Date.parse(entry.meta.expiresAt ?? "") <= now.getTime()) {
-      await store.delete(key);
-      removed += 1;
-    }
+    if (!entry || isEmptied(entry) || !(Date.parse(entry.meta.expiresAt ?? "") <= now.getTime())) continue;
+    if (await emptyExpired(store, key, entry)) removed += 1;
   }
   return removed;
 }
