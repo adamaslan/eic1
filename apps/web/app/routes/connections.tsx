@@ -1,5 +1,5 @@
 import { Avatar } from "~/components/avatar";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Link } from "react-router";
 import { AppError, HANDLE_MAX, timeAgo, type Connection } from "@veil/core";
 import {
@@ -26,7 +26,7 @@ import { downloadTextFile } from "~/platform/download";
 import { useSessionStore } from "~/platform/session";
 import { useSocial } from "~/platform/use-social";
 import { AccountPanel } from "~/components/account-panel";
-import { accountsAvailable, hasAccountSession } from "~/platform/account";
+import { accountsAvailable, hasAccountSession, subscribeAccountSession } from "~/platform/account";
 import { newItemId } from "~/platform/vault-service";
 import { isFetchExhausted, retryConnectionFailedChunks, syncAllNormally } from "~/platform/sync-actions";
 
@@ -94,6 +94,7 @@ export function ConnectionsList({
 export default function Connections() {
   const vault = useSessionStore((state) => state.vault);
   const social = useSocial(vault);
+  const signedIn = useSyncExternalStore(subscribeAccountSession, hasAccountSession, () => false);
   const { settings, items, connections } = social;
   const fileInput = useRef<HTMLInputElement>(null);
   const [handle, setHandle] = useState<string | null>(null);
@@ -393,7 +394,7 @@ export default function Connections() {
     <div className="flex flex-col gap-3">
       {accountsAvailable && (
         <Window title="Friends on every device">
-          {hasAccountSession() ? (
+          {signedIn ? (
             <AccountPanel />
           ) : (
             <p className="text-[12px]">
