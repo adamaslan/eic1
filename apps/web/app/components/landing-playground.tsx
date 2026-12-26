@@ -22,7 +22,7 @@ export function LandingPlayground({ unlocked = false }: { unlocked?: boolean }) 
         <h1>Everybody<br />is <span>cool.</span></h1>
         <p className="eic-hero-description">A mixtape, a doodle, a tiny desktop that feels like you. Make a mess. Make it yours.</p>
         <div className="eic-hero-actions">
-          <Link to={unlocked ? "/draw" : "/unlock"} aria-label={unlocked ? "Make something" : "Create or open your vault"} className="eic-big-button">{unlocked ? "Make something ↗" : "Make your own world ↗"}</Link>
+          <Link to={unlocked ? "/draw" : "/unlock"} aria-label={unlocked ? "Make something" : "Sign in to make your own world: create or open your vault"} className="eic-big-button">{unlocked ? "Make something ↗" : "Sign in to make your own world ↗"}</Link>
           <Link to="/music-library" className="eic-music-link">♫ Press play · {musicCatalog.length} songs</Link>
         </div>
         <p className="eic-local-note">No account. Private vault on this device. Sharing is manual.</p>
