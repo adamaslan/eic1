@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { SocialError, USERNAME_PATTERN, type AccountFriend, type AccountProfile, type AccountUser } from "@veil/social";
 import { loadSettings } from "@veil/features";
@@ -28,14 +28,21 @@ export function AccountPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Only the newest load may write, so a slow earlier one cannot bring back a signed-out account.
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const run = ++latest.current;
+    const show = (next: State) => {
+      if (run === latest.current) setState(next);
+    };
     try {
       const client = accountClient();
       const user = await client.user();
-      if (!user) return setState({ status: "signed-out" });
+      if (!user) return show({ status: "signed-out" });
       const profile = await client.myProfile(user.id);
-      setState({ status: "ready", user, profile, friends: profile ? await client.friends() : [] });
+      show({ status: "ready", user, profile, friends: profile ? await client.friends() : [] });
     } catch (caught) {
+      if (run !== latest.current) return;
       setError(message(caught));
       setState({ status: "failed" });
     }
@@ -87,6 +94,7 @@ export function AccountPanel() {
       <div className="flex flex-col gap-2 text-[12px]">
         {feedback}
         <Button95 className="self-start" onClick={() => run(async () => undefined)}>Try again</Button95>
+        <Button95 className="self-start" disabled={busy} onClick={() => run(async () => accountClient().signOut())}>Sign out on this device</Button95>
       </div>
     );
   }
