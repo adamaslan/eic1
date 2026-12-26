@@ -68,6 +68,16 @@ export function removePref(key: string, stores: PrefStores = browserStores()): v
   }
 }
 
+/** Keys held only in memory for this visit, because storage was blocked or full. */
+export function memoryPrefKeys(): string[] {
+  return [...memory.keys()];
+}
+
+/** Drops one memory-held key. */
+export function removeMemoryPref(key: string): void {
+  memory.delete(key);
+}
+
 /** Test hook. */
 export function resetMemoryPrefs(): void {
   memory.clear();
