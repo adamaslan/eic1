@@ -1,6 +1,7 @@
 import { Link, NavLink } from "react-router";
 import { PROFILE_AVATARS } from "@veil/features";
 import { useThemeStore } from "~/platform/theme-store";
+import { accountsAvailable } from "~/platform/account";
 
 /** Public-only links: never reveal a private route or change an unlock/link handoff. */
 export function SignInNav() {
@@ -16,6 +17,7 @@ export function SignInNav() {
         <NavLink to="/stickers">✿ Stickers</NavLink>
         <NavLink to="/learn-piano">♪ Piano</NavLink>
         <button type="button" onClick={() => display(true)}>🎨 Display</button>
+        {accountsAvailable && <NavLink to="/me">☁ Sign in</NavLink>}
         <NavLink to="/unlock">Open vault ↗</NavLink>
       </div>
     </nav>

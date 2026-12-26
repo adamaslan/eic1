@@ -29,6 +29,7 @@ export default [
   route("music-library", "routes/music-library.tsx"),
   route("learn-piano", "routes/learn-piano.tsx"),
   route("unlock", "routes/unlock.tsx"),
+  route("me", "routes/me.tsx"),
   // Read-only shared-post view sits outside the desktop layout: reading a shared link
   // must not require a vault. Saving prompts for one explicitly.
   route("shared/:id", "routes/shared.tsx"),

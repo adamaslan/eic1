@@ -1,5 +1,5 @@
 import { Avatar } from "~/components/avatar";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Link } from "react-router";
 import { AppError, HANDLE_MAX, timeAgo, type Connection } from "@veil/core";
 import {
@@ -25,6 +25,8 @@ import { Window } from "~/ui95/Window";
 import { downloadTextFile } from "~/platform/download";
 import { useSessionStore } from "~/platform/session";
 import { useSocial } from "~/platform/use-social";
+import { AccountPanel } from "~/components/account-panel";
+import { accountsAvailable, hasAccountSession, subscribeAccountSession } from "~/platform/account";
 import { newItemId } from "~/platform/vault-service";
 import { isFetchExhausted, retryConnectionFailedChunks, syncAllNormally } from "~/platform/sync-actions";
 
@@ -92,6 +94,7 @@ export function ConnectionsList({
 export default function Connections() {
   const vault = useSessionStore((state) => state.vault);
   const social = useSocial(vault);
+  const signedIn = useSyncExternalStore(subscribeAccountSession, hasAccountSession, () => false);
   const { settings, items, connections } = social;
   const fileInput = useRef<HTMLInputElement>(null);
   const [handle, setHandle] = useState<string | null>(null);
@@ -389,6 +392,17 @@ export default function Connections() {
 
   return (
     <div className="flex flex-col gap-3">
+      {accountsAvailable && (
+        <Window title="Friends on every device">
+          {signedIn ? (
+            <AccountPanel />
+          ) : (
+            <p className="text-[12px]">
+              <Link to="/me" className="text-[var(--w95-link)] underline">Sign in with Google</Link> to get a username and keep friends on your phone and computer.
+            </p>
+          )}
+        </Window>
+      )}
       <Window title="Your handle">
         <form onSubmit={saveHandle} className="flex flex-col gap-2 text-[12px]">
           <p>Connections see this name next to your posts and likes. It is not tied to your passphrase.</p>

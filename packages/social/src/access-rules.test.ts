@@ -18,6 +18,8 @@ await db.exec(`create role anon; create role authenticated; create schema auth; 
   grant usage on schema auth, realtime, public to anon, authenticated; grant select, insert on realtime.messages to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated;`);
 await db.exec(readFileSync(fileURLToPath(new URL("../../../supabase/migrations/20261224000000_social_backend.sql", import.meta.url)), "utf8"));
+await db.exec(readFileSync(fileURLToPath(new URL("../../../supabase/migrations/20261226000000_identity_claims_not_unique.sql", import.meta.url)), "utf8"));
+await db.exec(readFileSync(fileURLToPath(new URL("../../../supabase/migrations/20261226010000_social_minimum_access.sql", import.meta.url)), "utf8"));
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [A, B, C, D] = [1, 2, 3, 4].map(id);
 const as = (uid, sql, params = [], topic = "") => db.transaction(async (tx) => {
@@ -39,12 +41,27 @@ test("signed-out visitors can read and call nothing", async () => {
   for (const t of ["profiles", "connections", "blocks", "messages", "conversation_state", "vault_headers", "vault_records"]) await denied(as(null, `select * from public.${t}`));
   await denied(as(null, "select * from public.find_username('alice')")); await denied(as(null, "select public.request_connection($1)", [A]));
 });
+test("profiles give up only an id and a username; no readable profile, message or vault writes", async () => {
+  assert.deepEqual(Object.keys((await as(B, "select * from public.find_username('alice')"))[0]), ["user_id"]);
+  for (const c of ["author_id", "signing_key", "key_proof", "bio", "avatar_id", "listed", "display_name", "*"])
+    await denied(as(A, `select ${c} from public.profiles`));
+  for (const set of ["listed = true", "bio = 'x'", "avatar_id = 'x'", "display_name = 'x'"])
+    await denied(as(A, `update public.profiles set ${set} where user_id = $1`, [A]));
+  await denied(send(A, B, id(90)));
+  await denied(as(A, "insert into public.vault_headers (meta) values ('{}')"));
+  await denied(as(A, "select public.put_vault_record($1,'x',0)", ["r".repeat(43)]));
+  await denied(as(A, "select public.mark_delivered($1)", [[id(90)]]));
+  await denied(as(A, "insert into public.conversation_state (peer_id) values ($1)", [B]));
+});
 test("profiles: hidden by default, exact lookup works, no impersonation or key change", async () => {
-  assert.equal((await as(B, "select * from public.profiles where user_id = $1", [A])).length, 0);
+  // Test-only: grant back the closed writes so the row rules behind them stay covered.
+  await db.exec(`grant insert (id, recipient, envelope) on public.messages to authenticated;
+  grant insert (meta) on public.vault_headers to authenticated;
+  grant execute on function public.put_vault_record(text, text, bigint), private.put_vault_record(text, text, bigint),
+    public.mark_delivered(uuid[]), private.mark_delivered(uuid[]) to authenticated;`);
+  assert.equal((await as(B, "select user_id from public.profiles where user_id = $1", [A])).length, 0);
   assert.equal((await as(B, "select * from public.find_username(' ALICE ')")).length, 1);
-  await as(A, "update public.profiles set listed = true where user_id = $1", [A]);
-  assert.equal((await as(B, "select * from public.profiles where user_id = $1", [A])).length, 1);
-  assert.equal((await as(B, "update public.profiles set bio = 'x' where user_id = $1 returning 1", [A])).length, 0);
+  assert.equal((await as(B, "update public.profiles set username = 'mallory' where user_id = $1 returning user_id", [A])).length, 0);
   await denied(as(A, "update public.profiles set signing_key = $1", ["z".repeat(44)]));
   await assert.rejects(as(A, "update public.profiles set username = 'discover' where user_id = $1", [A]), /username_reserved/);
   await assert.rejects(as(A, "update public.profiles set username = 'bob' where user_id = $1", [A]), /unique/);
@@ -92,7 +109,7 @@ test("unfriend and block both stop messages; a block hides each from the other",
   await as(D, "select public.remove_connection($1)", [C]); await denied(send(C, D, id(110)));
   await as(A, "select public.block_person($1)", [B]); await denied(send(B, A, id(111))); await denied(send(A, B, id(112)));
   assert.equal((await as(B, "select * from public.find_username('alice')")).length, 0);
-  assert.equal((await as(B, "select * from public.profiles where user_id = $1", [A])).length, 0);
+  assert.equal((await as(B, "select user_id from public.profiles where user_id = $1", [A])).length, 0);
   assert.equal((await as(B, "select * from public.blocks")).length, 0);
   const errs = await Promise.all([A, id(99)].map((t) => request(B, t).catch((e) => e.message)));
   assert.equal(errs[0], errs[1]);
@@ -123,4 +140,13 @@ test("deleting an account removes its rows", async () => {
   await db.query("delete from auth.users where id = $1", [A]);
   for (const [t, c] of [["profiles", "user_id"], ["messages", "sender"], ["messages", "recipient"], ["vault_records", "user_id"], ["connections", "user_a"]])
     assert.equal((await db.query(`select count(*)::int n from public.${t} where ${c} = $1`, [A])).rows[0].n, 0, t);
+});
+
+test("copying someone's public identity first cannot lock them out", async () => {
+  const [E, F] = [5, 6].map(id);
+  await db.query("insert into auth.users select unnest($1::uuid[])", [[E, F]]);
+  const claim = (u, name) => as(u, `insert into public.profiles (user_id, username, display_name, author_id, signing_key, key_proof)
+    values ($1, $2, $2, 'author-victim', $3, $4)`, [u, name, "v".repeat(44), "p".repeat(88)]);
+  await claim(E, "squatter");
+  await claim(F, "victim");
 });

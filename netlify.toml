@@ -6,6 +6,11 @@ publish = "apps/web/build/client"
 
 [build.environment]
 NODE_VERSION = "24"
+# Google sign-in, usernames and account friends. The publishable key is meant for browsers;
+# the database rules decide what it can reach. Set the flag to "off" to hide all of it.
+VITE_EIC_SOCIAL_BACKEND = "on"
+VITE_EIC_SUPABASE_URL = "https://ggofnvlccqjuqemjsmas.supabase.co"
+VITE_EIC_SUPABASE_KEY = "sb_publishable_ik_ALK_9P5fsBJG0o0fqsA_noQmNnBs"
 
 # Share relay: single-post shares published at the sender's explicit tap. The functions
 # in netlify/functions serve /s/<id> (the readable preview page iMessage crawls and

@@ -12,6 +12,7 @@ import { downloadTextFile } from "~/platform/download";
 import { forgetDesk, loadDesk, saveDesk, toggleTray, type Desk } from "~/platform/desk-memory";
 import { PURPOSES, type Purpose, type PurposeGroup } from "~/platform/purpose-registry";
 import { clearSession } from "~/platform/session-persist";
+import { forgetAccountSession } from "~/platform/account";
 import { useSessionStore } from "~/platform/session";
 import { MAX_MESSAGE, acceptPostcard, buildPostcard, deleteKept, loadKept, parsePostcard, sendAllowed, type Postcard } from "~/platform/room-postcard";
 import { fortuneFor } from "~/platform/sticker-fortune";
@@ -177,7 +178,7 @@ export default function CookieJar() {
           <Section title="Actions (each one says exactly what it touches)">
             <div className="flex flex-col gap-1">
               <div><Button95 onClick={() => { const r = clearPreferences(browserStore("localStorage"), browserStore("sessionStorage")); setDesk({ tray: [], lastTool: null }); setKept([]); setNotice(`Cleared ${r.removed.length} preference item(s). Your vault, remembered access and lock were not touched.`); refresh(); }}>Clear preferences</Button95> <span className="text-[11px]">Look, desk, bookmark, postcards, map layout. Never your vault or login.</span></div>
-              <div><Button95 onClick={() => void run("Forget remembered access", async () => { await forgetRememberedAccess({ clearSession: () => clearSession(), lock: () => useSessionStore.getState().lock() }); return "Remembered access forgotten and every open tab locked. You will need your passphrase to open the vault again. Your vault content was not touched."; })}>Forget remembered access</Button95> <span className="text-[11px]">Deletes the saved unlock key and locks all open tabs. Vault content stays.</span></div>
+              <div><Button95 onClick={() => void run("Forget remembered access", async () => { await forgetRememberedAccess({ clearSession: async () => { forgetAccountSession(); await clearSession(); }, lock: () => useSessionStore.getState().lock() }); return "Remembered access forgotten and every open tab locked. Any Google account sign-in in this browser was removed too. You will need your passphrase to open the vault again. Your vault content was not touched."; })}>Forget remembered access</Button95> <span className="text-[11px]">Deletes the saved unlock key and locks all open tabs. Vault content stays.</span></div>
               <div><Link className="underline" to="/feed">Review shared links</Link> <span className="text-[11px]">Each post shows its own link state and a revoke button. Revoking stops future opens; it cannot delete copies people already have.</span></div>
               <div><Button95 disabled={!vault} onClick={() => void run("Export", async () => { downloadTextFile("eic-vault-backup.json", await vaultExport()); return "Encrypted backup downloaded. It still needs your passphrase to open."; })}>Export encrypted backup</Button95> <span className="text-[11px]">Reads your vault; writes nothing here.{vault ? "" : " Unlock first."}</span></div>
               <div><Button95 onClick={() => { resetChoices(); setNotice("Your Cookie Jar choices were reset to the defaults. Nothing else changed."); }}>Reset these choices</Button95></div>
