@@ -1,0 +1,199 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router";
+import { SocialError, USERNAME_PATTERN, type AccountFriend, type AccountProfile, type AccountUser } from "@veil/social";
+import { loadSettings } from "@veil/features";
+import { Button95 } from "~/ui95/Button95";
+import { accountClient, publicIdentity } from "~/platform/account";
+import { useSessionStore } from "~/platform/session";
+
+const inputClass = "w-full bg-white px-1.5 py-1 text-[16px] text-[var(--w95-ink)] outline-none";
+
+type State =
+  | { status: "loading" }
+  | { status: "signed-out" }
+  | { status: "failed" }
+  | { status: "ready"; user: AccountUser; profile: AccountProfile | null; friends: AccountFriend[] };
+
+function message(caught: unknown): string {
+  return caught instanceof SocialError ? caught.message : "Something went wrong. Try again.";
+}
+
+/** Sign in with Google, pick a username, and keep a friend list that follows you between devices. */
+export function AccountPanel() {
+  const vault = useSessionStore((state) => state.vault);
+  const [state, setState] = useState<State>({ status: "loading" });
+  const [username, setUsername] = useState("");
+  const [friendName, setFriendName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const client = accountClient();
+      const user = await client.user();
+      if (!user) return setState({ status: "signed-out" });
+      const profile = await client.myProfile(user.id);
+      setState({ status: "ready", user, profile, friends: profile ? await client.friends() : [] });
+    } catch (caught) {
+      setError(message(caught));
+      setState({ status: "failed" });
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const refresh = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [load]);
+
+  // Start the username from the handle already chosen on this device.
+  useEffect(() => {
+    if (!vault) return;
+    void loadSettings(vault).then((settings) => {
+      const suggested = (settings.handle ?? "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 30);
+      if (suggested.length >= 3) setUsername((current) => current || suggested);
+    });
+  }, [vault]);
+
+  async function run(action: () => Promise<string | void>) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const done = await action();
+      await load();
+      if (done) setNotice(done);
+    } catch (caught) {
+      setError(message(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const feedback = (
+    <>
+      {error && <p role="alert" className="text-[#800000]">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+    </>
+  );
+
+  if (state.status === "loading") return <p className="text-[12px]">Loading your account…</p>;
+  if (state.status === "failed") {
+    return (
+      <div className="flex flex-col gap-2 text-[12px]">
+        {feedback}
+        <Button95 className="self-start" onClick={() => run(async () => undefined)}>Try again</Button95>
+      </div>
+    );
+  }
+  if (state.status === "signed-out") {
+    return (
+      <div className="flex flex-col gap-2 text-[12px]">
+        <p>Sign in to have the same username and friends on your phone and computer. Your vault stays on this device.</p>
+        <p>The server sees your email, username, friends and when you connect. It never sees your vault.</p>
+        {feedback}
+        <Button95 className="min-h-[44px] self-start" disabled={busy} onClick={() => run(() => accountClient().signInWithGoogle(`${location.origin}/me`))}>
+          Sign in with Google
+        </Button95>
+      </div>
+    );
+  }
+
+  const { user, profile, friends } = state;
+  const signOut = (
+    <Button95 className="self-start" disabled={busy} onClick={() => run(async () => accountClient().signOut())}>Sign out on this device</Button95>
+  );
+
+  if (!profile) {
+    const valid = USERNAME_PATTERN.test(username);
+    return (
+      <div className="flex flex-col gap-2 text-[12px]">
+        <p>Signed in as {user.email}.</p>
+        {vault ? (
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={(event: FormEvent) => {
+              event.preventDefault();
+              void run(async () => accountClient().createProfile(user.id, username, await publicIdentity(vault, user.id)));
+            }}
+          >
+            <label className="flex flex-col gap-0.5">
+              Choose a username
+              <input className={inputClass} value={username} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                onChange={(event) => setUsername(event.target.value.toLowerCase())} />
+            </label>
+            <p>3 to 30 letters, numbers or _.</p>
+            <Button95 type="submit" className="min-h-[44px] self-start" disabled={busy || !valid}>Save username</Button95>
+          </form>
+        ) : (
+          <p>
+            Open your vault once to choose a username. If you already use EIC on another device, sign in there first.{" "}
+            <Link to="/unlock" state={{ from: "/me" }} className="text-[var(--w95-link)] underline">Open vault</Link>
+          </p>
+        )}
+        {feedback}
+        {signOut}
+      </div>
+    );
+  }
+
+  const incoming = friends.filter((friend) => friend.state === "incoming");
+  const others = friends.filter((friend) => friend.state !== "incoming");
+  return (
+    <div className="flex flex-col gap-2 text-[12px]">
+      <p>You are <b>@{profile.username}</b> ({user.email}).</p>
+      <form
+        className="flex items-end gap-2"
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          const name = friendName.trim().replace(/^@/, "").toLowerCase();
+          void run(async () => {
+            const result = await accountClient().addByUsername(name);
+            setFriendName("");
+            return result === "accepted" ? `You and @${name} are friends.` : `Request sent to @${name}.`;
+          });
+        }}
+      >
+        <label className="flex flex-1 flex-col gap-0.5">
+          Add a friend by username
+          <input className={inputClass} value={friendName} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+            onChange={(event) => setFriendName(event.target.value)} />
+        </label>
+        <Button95 type="submit" className="min-h-[44px]" disabled={busy || !friendName.trim()}>Add</Button95>
+      </form>
+      {feedback}
+      {incoming.length > 0 && (
+        <ul aria-label="Friend requests" className="flex flex-col gap-1">
+          {incoming.map((friend) => (
+            <li key={friend.userId} className="flex items-center justify-between gap-2 bg-white px-1.5 py-1">
+              <span><b>@{friend.username}</b> wants to be friends</span>
+              <span className="flex gap-2">
+                <Button95 disabled={busy} onClick={() => run(() => accountClient().respond(friend.userId, true))}>Accept</Button95>
+                <Button95 disabled={busy} onClick={() => run(() => accountClient().respond(friend.userId, false))}>Ignore</Button95>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {others.length === 0 ? (
+        <p>No account friends yet.</p>
+      ) : (
+        <ul aria-label="Account friends" className="flex flex-col gap-1">
+          {others.map((friend) => (
+            <li key={friend.userId} className="flex items-center justify-between gap-2 bg-white px-1.5 py-1">
+              <span><b>@{friend.username}</b>{friend.state === "requested" ? " · request sent" : ""}</span>
+              <Button95 disabled={busy} onClick={() => run(() => accountClient().remove(friend.userId))}>
+                {friend.state === "requested" ? "Cancel" : "Remove"}
+              </Button95>
+            </li>
+          ))}
+        </ul>
+      )}
+      {signOut}
+    </div>
+  );
+}
