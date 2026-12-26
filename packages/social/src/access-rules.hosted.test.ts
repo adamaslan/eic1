@@ -44,12 +44,27 @@ describe.runIf(enabled)("social access rules on the real stack", () => {
     for (const t of ["profiles", "connections", "blocks", "messages", "conversation_state", "vault_headers", "vault_records"]) await denied(as(null, `select * from public.${t}`));
     await denied(as(null, "select * from public.find_username('alice')")); await denied(as(null, "select public.request_connection($1)", [A]));
   });
+  test("profiles give up only an id and a username; no readable profile, message or vault writes", async () => {
+    assert.deepEqual(Object.keys((await as(B, "select * from public.find_username('alice')"))[0]), ["user_id"]);
+    for (const c of ["author_id", "signing_key", "key_proof", "bio", "avatar_id", "listed", "display_name", "*"])
+      await denied(as(A, `select ${c} from public.profiles`));
+    for (const set of ["listed = true", "bio = 'x'", "avatar_id = 'x'", "display_name = 'x'"])
+      await denied(as(A, `update public.profiles set ${set} where user_id = $1`, [A]));
+    await denied(send(A, B, id(90)));
+    await denied(as(A, "insert into public.vault_headers (meta) values ('{}')"));
+    await denied(as(A, "select public.put_vault_record($1,'x',0)", ["r".repeat(43)]));
+    await denied(as(A, "select public.mark_delivered($1)", [[id(90)]]));
+    await denied(as(A, "insert into public.conversation_state (peer_id) values ($1)", [B]));
+  });
   test("profiles: hidden by default, exact lookup works, no impersonation or key change", async () => {
-    assert.equal((await as(B, "select * from public.profiles where user_id = $1", [A])).length, 0);
+    // Test-only: grant back the closed writes so the row rules behind them stay covered.
+    await db.query(`grant insert (id, recipient, envelope) on public.messages to authenticated;
+  grant insert (meta) on public.vault_headers to authenticated;
+  grant execute on function public.put_vault_record(text, text, bigint), private.put_vault_record(text, text, bigint),
+    public.mark_delivered(uuid[]), private.mark_delivered(uuid[]) to authenticated;`);
+    assert.equal((await as(B, "select user_id from public.profiles where user_id = $1", [A])).length, 0);
     assert.equal((await as(B, "select * from public.find_username(' ALICE ')")).length, 1);
-    await as(A, "update public.profiles set listed = true where user_id = $1", [A]);
-    assert.equal((await as(B, "select * from public.profiles where user_id = $1", [A])).length, 1);
-    assert.equal((await as(B, "update public.profiles set bio = 'x' where user_id = $1 returning 1", [A])).length, 0);
+    assert.equal((await as(B, "update public.profiles set username = 'mallory' where user_id = $1 returning user_id", [A])).length, 0);
     await denied(as(A, "update public.profiles set signing_key = $1", ["z".repeat(44)]));
     await assert.rejects(as(A, "update public.profiles set username = 'discover' where user_id = $1", [A]), /username_reserved/);
     await assert.rejects(as(A, "update public.profiles set username = 'bob' where user_id = $1", [A]), /unique/);
@@ -97,7 +112,7 @@ describe.runIf(enabled)("social access rules on the real stack", () => {
     await as(D, "select public.remove_connection($1)", [C]); await denied(send(C, D, id(110)));
     await as(A, "select public.block_person($1)", [B]); await denied(send(B, A, id(111))); await denied(send(A, B, id(112)));
     assert.equal((await as(B, "select * from public.find_username('alice')")).length, 0);
-    assert.equal((await as(B, "select * from public.profiles where user_id = $1", [A])).length, 0);
+    assert.equal((await as(B, "select user_id from public.profiles where user_id = $1", [A])).length, 0);
     assert.equal((await as(B, "select * from public.blocks")).length, 0);
     // One connection serves every call, so run these one after another, not in parallel.
     const errs: string[] = [];
