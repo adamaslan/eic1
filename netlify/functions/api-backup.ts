@@ -11,7 +11,8 @@ const blobStore = async (): Promise<ShareStore> => {
   const store = getStore({ name: "encrypted-backups", consistency: "strong" });
   return {
     put: async (key, body, meta, condition) => {
-      const result = await store.set(key, body, { metadata: meta, onlyIfNew: condition?.onlyIfNew, onlyIfMatch: condition?.onlyIfMatch });
+      // The client throws if both condition keys are present, even when one is undefined.
+      const result = await store.set(key, body, { metadata: meta, ...condition });
       return { modified: result.modified };
     },
     get: async (key) => {
