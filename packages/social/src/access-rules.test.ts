@@ -18,6 +18,7 @@ await db.exec(`create role anon; create role authenticated; create schema auth; 
   grant usage on schema auth, realtime, public to anon, authenticated; grant select, insert on realtime.messages to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated;`);
 await db.exec(readFileSync(fileURLToPath(new URL("../../../supabase/migrations/20261224000000_social_backend.sql", import.meta.url)), "utf8"));
+await db.exec(readFileSync(fileURLToPath(new URL("../../../supabase/migrations/20261226000000_identity_claims_not_unique.sql", import.meta.url)), "utf8"));
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [A, B, C, D] = [1, 2, 3, 4].map(id);
 const as = (uid, sql, params = [], topic = "") => db.transaction(async (tx) => {
@@ -123,4 +124,13 @@ test("deleting an account removes its rows", async () => {
   await db.query("delete from auth.users where id = $1", [A]);
   for (const [t, c] of [["profiles", "user_id"], ["messages", "sender"], ["messages", "recipient"], ["vault_records", "user_id"], ["connections", "user_a"]])
     assert.equal((await db.query(`select count(*)::int n from public.${t} where ${c} = $1`, [A])).rows[0].n, 0, t);
+});
+
+test("copying someone's public identity first cannot lock them out", async () => {
+  const [E, F] = [5, 6].map(id);
+  await db.query("insert into auth.users select unnest($1::uuid[])", [[E, F]]);
+  const claim = (u, name) => as(u, `insert into public.profiles (user_id, username, display_name, author_id, signing_key, key_proof)
+    values ($1, $2, $2, 'author-victim', $3, $4)`, [u, name, "v".repeat(44), "p".repeat(88)]);
+  await claim(E, "squatter");
+  await claim(F, "victim");
 });

@@ -90,11 +90,7 @@ export function createAccountClient(url: string, publishableKey: string) {
         signing_key: identity.signingKey,
         key_proof: identity.keyProof,
       });
-      if (!error) return;
-      if (/author_id|signing_key/.test(error.message)) {
-        throw new SocialError("username_taken", "This vault already belongs to another account. Sign in with that Google account.");
-      }
-      throw toSocialError(error);
+      if (error) throw toSocialError(error);
     },
     async friends(): Promise<AccountFriend[]> {
       const rows = await rpc<{ peer_id: string; state: AccountFriend["state"] }[]>("my_connections");
