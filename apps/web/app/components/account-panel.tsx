@@ -102,7 +102,7 @@ export function AccountPanel() {
     return (
       <div className="flex flex-col gap-2 text-[12px]">
         <p>Sign in to have the same username and friends on your phone and computer. Your vault stays on this device.</p>
-        <p>The server sees your email, username, friends and when you connect. It never sees your vault.</p>
+        <p>The server sees your email, Google name and photo, username, your vault's public signing key and author ID, friends and when you connect. It never sees what is in your vault.</p>
         {feedback}
         <Button95 className="min-h-[44px] self-start" disabled={busy} onClick={() => run(() => accountClient().signInWithGoogle(`${location.origin}/me`))}>
           Sign in with Google
