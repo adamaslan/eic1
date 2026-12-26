@@ -1,6 +1,6 @@
 // Google account, username and friends on Supabase. Only this file talks to Supabase.
 // Nothing from the vault is uploaded except the public identity a username is tied to.
-import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { SocialError, type SocialErrorCode } from "./client";
 
 export const ACCOUNT_STORAGE_KEY = "eic.account.v1";
@@ -45,11 +45,18 @@ export function toSocialError(error: { message?: string; code?: string }): Socia
 }
 
 export function createAccountClient(url: string, publishableKey: string) {
-  const supabase = createClient(url, publishableKey, {
-    auth: { flowType: "pkce", storageKey: ACCOUNT_STORAGE_KEY, detectSessionInUrl: true, persistSession: true },
-  });
+  // Loaded on first use: supabase-js reads localStorage as soon as it is imported, which throws where
+  // storage is blocked and stopped every screen that imports this file from loading.
+  let loading: Promise<SupabaseClient> | null = null;
+  const connect = () =>
+    (loading ??= import("@supabase/supabase-js").then(({ createClient }) =>
+      createClient(url, publishableKey, {
+        auth: { flowType: "pkce", storageKey: ACCOUNT_STORAGE_KEY, detectSessionInUrl: true, persistSession: true },
+      }),
+    ));
 
   async function user(): Promise<AccountUser | null> {
+    const supabase = await connect();
     const { data, error } = await supabase.auth.getSession();
     if (error) throw toSocialError(error);
     const found = data.session?.user;
@@ -57,6 +64,7 @@ export function createAccountClient(url: string, publishableKey: string) {
   }
 
   async function rpc<T>(name: string, args?: Record<string, unknown>): Promise<T> {
+    const supabase = await connect();
     const { data, error } = await supabase.rpc(name, args);
     if (error) throw toSocialError(error);
     return data as T;
@@ -65,6 +73,7 @@ export function createAccountClient(url: string, publishableKey: string) {
   return {
     user,
     async signInWithGoogle(redirectTo: string): Promise<void> {
+      const supabase = await connect();
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: { redirectTo, queryParams: { prompt: "select_account" } },
@@ -72,16 +81,19 @@ export function createAccountClient(url: string, publishableKey: string) {
       if (error) throw toSocialError(error);
     },
     async signOut(): Promise<void> {
+      const supabase = await connect();
       // This device only: signing out on a laptop must not sign the phone out.
       const { error } = await supabase.auth.signOut({ scope: "local" });
       if (error) throw toSocialError(error);
     },
     async myProfile(userId: string): Promise<AccountProfile | null> {
+      const supabase = await connect();
       const { data, error } = await supabase.from("profiles").select("user_id, username").eq("user_id", userId).maybeSingle();
       if (error) throw toSocialError(error);
       return data ? { userId: data.user_id as string, username: data.username as string } : null;
     },
     async createProfile(userId: string, username: string, identity: PublicIdentity): Promise<void> {
+      const supabase = await connect();
       const { error } = await supabase.from("profiles").insert({
         user_id: userId,
         username,
@@ -95,6 +107,7 @@ export function createAccountClient(url: string, publishableKey: string) {
     async friends(): Promise<AccountFriend[]> {
       const rows = await rpc<{ peer_id: string; state: AccountFriend["state"] }[]>("my_connections");
       if (rows.length === 0) return [];
+      const supabase = await connect();
       const { data, error } = await supabase.from("profiles").select("user_id, username").in("user_id", rows.map((row) => row.peer_id));
       if (error) throw toSocialError(error);
       const names = new Map((data ?? []).map((row) => [row.user_id as string, row.username as string]));
