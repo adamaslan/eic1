@@ -12,6 +12,12 @@ test.skip(process.env.EIC_LOCAL_RELAY_TEST !== '1', 'Opt-in local memory-backed 
 test.setTimeout(420_000);
 test.use({ actionTimeout: 60_000 });
 
+// The relay only admits the origin the app is served from, so derive it from the run's baseURL
+// (the project config decides the port) instead of hardcoding one. EIC_APP_ORIGIN still wins.
+function appOriginFor(testInfo: { project: { use: { baseURL?: string } } }): string {
+  return process.env.EIC_APP_ORIGIN ?? new URL(testInfo.project.use.baseURL ?? 'http://localhost:5173').origin;
+}
+
 const ENDPOINT = 'http://127.0.0.1:54321/functions/v1/eic-relay';
 const PASS = 'local-test-only-vault-20261120';
 const shots = (name: string) => `${process.env.EIC_PROOF_DIR ?? 'test-results'}/${name}.png`;
@@ -200,8 +206,8 @@ async function list(p: Person, name: string, bio: string) {
   await expect(p.page.getByText('Your chosen card is visible in this directory.')).toBeVisible();
 }
 
-test('Discover to chat: two isolated vaults, honest states, privacy, recovery', async ({ browser }) => {
-  const appOrigin = process.env.EIC_APP_ORIGIN ?? 'http://localhost:5193';
+test('Discover to chat: two isolated vaults, honest states, privacy, recovery', async ({ browser }, testInfo) => {
+  const appOrigin = appOriginFor(testInfo);
   const fx = relayFixture(appOrigin);
   const alice = await person(browser, fx, 'disc-alice', { width: 1280, height: 900 });
   const bob = await person(browser, fx, 'disc-bob', { width: 390, height: 844 });
@@ -415,9 +421,9 @@ test('Discover to chat: two isolated vaults, honest states, privacy, recovery', 
   await alice.context.close(); await bob.context.close();
 });
 
-test('Discover relay outage keeps visibility unconfirmed with read-only recovery', async ({ browser }) => {
+test('Discover relay outage keeps visibility unconfirmed with read-only recovery', async ({ browser }, testInfo) => {
   test.setTimeout(30000);
-  const fx = relayFixture(process.env.EIC_APP_ORIGIN ?? 'http://localhost:5173');
+  const fx = relayFixture(appOriginFor(testInfo));
   for (const width of [1280, 390]) {
     const p = await person(browser, fx, `outage-${width}`, { width, height: 900 });
     await join(p);

@@ -41,7 +41,7 @@ export function PlayerAudio() {
     if (!audio) return;
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     urlRef.current = null;
-    if (!current) {
+    if (!currentFile) {
       audio.removeAttribute("src");
       audio.load();
       return;
@@ -50,11 +50,11 @@ export function PlayerAudio() {
       failures.current = 0;
       previousGeneration.current = generation;
     }
-    const url = URL.createObjectURL(current.file);
+    const url = URL.createObjectURL(currentFile);
     urlRef.current = url;
     audio.src = url;
     if (usePlayerStore.getState().playing) {
-      const attemptedFile = current.file;
+      const attemptedFile = currentFile;
       void audio.play().catch(() => {
         // Only touch state when this rejection still belongs to the current track.
         if (isStalePlayRejection(usePlayerStore.getState(), attemptedFile)) return;
