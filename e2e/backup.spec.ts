@@ -121,6 +121,9 @@ test("readable export downloads chosen categories only, with an honest confirmat
   await page.goto("/tools/journal");
   await page.getByLabel("What is on your mind?").fill("export probe entry");
   await page.getByRole("button", { name: /Save entry|Add entry/ }).click();
+  // The textarea holds the same text until the save finishes, so wait for the save notice:
+  // leaving the page earlier cancels the write and the export reads "nothing".
+  await expect(page.getByText("Saved - encrypted in this vault.")).toBeVisible();
   await expect(page.getByText("export probe entry")).toBeVisible();
 
   await page.goto("/vault");
