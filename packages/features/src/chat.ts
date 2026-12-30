@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AppError, decodeBase64, encodeBase64, type Bytes } from "@veil/core";
+import { AppError, decodeBase64, encodeBase64, VaultLockedError, type Bytes } from "@veil/core";
 import { openSyncEnvelope, sealSyncEnvelope, sha256Hex, type SyncEnvelope } from "@veil/crypto";
 import type { UnlockedVault } from "@veil/vault";
 import { loadOrCreateShareIdentity } from "./sharing";
@@ -119,13 +119,39 @@ export async function unreadCounts(vault: UnlockedVault): Promise<Record<string,
   return counts;
 }
 
+const CHAT_CAS_RETRIES = 5;
+
+/**
+ * Sets one timestamp field on a stored message, only if it is still unset. Reads the record fresh and writes
+ * just that field, so a concurrent write of another field (a receipt, a read, a confirmation) is kept.
+ * Returns false when the message is gone, invalid, or already has the field.
+ */
+async function setMessageFieldOnce(vault: UnlockedVault, messageId: string, field: "readAt" | "deliveredAt" | "acceptedAt" | "receiptPublishedAt", stamp: string): Promise<boolean> {
+  const id = recordIdFor(messageId);
+  for (let attempt = 0; attempt < CHAT_CAS_RETRIES; attempt++) {
+    const raw = await vault.getJson(id);
+    if (raw === null) return false;
+    const parsed = ChatMessageSchema.safeParse(raw);
+    if (!parsed.success || parsed.data[field] != null) return false;
+    try {
+      await vault.putJsonIfUnchanged(CHAT_KIND as never, id, { ...parsed.data, [field]: stamp }, raw);
+      return true;
+    } catch (error) {
+      // Only a stale-record conflict (an AppError from the vault) is retried. A locked vault or any other failure is not.
+      if (error instanceof VaultLockedError || !(error instanceof AppError)) throw error;
+    }
+  }
+  throw new AppError("Chat changed while saving. Try again.");
+}
+
 export async function markThreadRead(vault: UnlockedVault, threadAuthorId: string, now: Date): Promise<number> {
   const unread = (await listAllMessages(vault)).filter((m) => m.threadAuthorId === threadAuthorId && m.direction === "in" && m.readAt === null);
   const stamp = now.toISOString();
+  let marked = 0;
   for (const m of unread) {
-    await vault.putJson(CHAT_KIND as never, recordIdFor(m.id), { ...m, readAt: stamp });
+    if (await setMessageFieldOnce(vault, m.id, "readAt", stamp)) marked += 1;
   }
-  return unread.length;
+  return marked;
 }
 
 export async function sendChatMessage(
@@ -247,8 +273,7 @@ async function markDelivered(vault: UnlockedVault, threadAuthorId: string, ids: 
   for (const message of await listOutboundMessages(vault)) {
     if (message.threadAuthorId !== threadAuthorId || message.deliveredAt) continue;
     const signature = (message.envelope as Partial<SyncEnvelope> | null)?.signature;
-    if (signature && wanted.has(signature)) {
-      await vault.putJson(CHAT_KIND as never, recordIdFor(message.id), { ...message, deliveredAt: at });
+    if (signature && wanted.has(signature) && (await setMessageFieldOnce(vault, message.id, "deliveredAt", at))) {
       marked += 1;
     }
   }
@@ -268,11 +293,9 @@ export async function markSnapshotConfirmed(
   for (const message of await listAllMessages(vault)) {
     if (message.direction === "out") {
       const signature = (message.envelope as Partial<SyncEnvelope> | null)?.signature;
-      if (signature && out.has(signature) && !message.acceptedAt) {
-        await vault.putJson(CHAT_KIND as never, recordIdFor(message.id), { ...message, acceptedAt: at });
-      }
-    } else if (message.envelopeSignature && rec.has(message.envelopeSignature) && !message.receiptPublishedAt) {
-      await vault.putJson(CHAT_KIND as never, recordIdFor(message.id), { ...message, receiptPublishedAt: at });
+      if (signature && out.has(signature)) await setMessageFieldOnce(vault, message.id, "acceptedAt", at);
+    } else if (message.envelopeSignature && rec.has(message.envelopeSignature)) {
+      await setMessageFieldOnce(vault, message.id, "receiptPublishedAt", at);
     }
   }
 }

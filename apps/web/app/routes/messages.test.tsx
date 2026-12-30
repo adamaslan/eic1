@@ -35,6 +35,17 @@ describe("InboxView", () => {
   });
 });
 
+describe("InboxView read failure", () => {
+  it("says the messages could not load instead of showing the empty welcome", () => {
+    // Static markup escapes the apostrophe as &#x27;; decode it so the copy is compared as the user reads it.
+    const html = render(<InboxView entries={null} failed query="" onQuery={() => {}} now={now} />).replaceAll("&#x27;", "'");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Your messages couldn't be loaded. Reload the page to try again.");
+    expect(html).not.toContain("Add a friend to start chatting");
+    expect(html).not.toContain("Loading…");
+  });
+});
+
 describe("ProfileHeader", () => {
   it("shows counts with Edit and Share on your own profile", () => {
     const html = render(<ProfileHeader id="me" displayName="Ada" handle="ada" avatar={null} posts={3} friends={1} isOwn onShare={() => {}} onEdit={() => {}} />);

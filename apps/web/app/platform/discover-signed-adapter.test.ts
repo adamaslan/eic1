@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SubtleCryptoPort } from "@veil/crypto";
 import { createVault, type UnlockedVault } from "@veil/vault";
 import { MemoryStore } from "../../../../packages/vault/src/memory-store";
@@ -8,7 +8,7 @@ import {
   configureRelayFeed, loadSettings, myPrincipal, saveSettings, sendChatMessage, vaultDirectoryClient, type DirectoryAtomicStore, type DirectoryDatabase,
 } from "@veil/features";
 import { sealSyncEnvelope } from "@veil/crypto";
-import { decodeBase64, encodeBase64 } from "@veil/core";
+import { decodeBase64, encodeBase64, VaultLockedError } from "@veil/core";
 import { signedDirectoryAdapter } from "./discover-signed-adapter";
 
 const NOW = Date.UTC(2026, 10, 20, 12, 0);
@@ -29,7 +29,7 @@ async function person(authorId: string, handle: string, service: DirectoryServic
   const client = await vaultDirectoryClient(vault, (envelope) => service.execute(envelope), () => NOW);
   const adapter = signedDirectoryAdapter(client, vault);
   await adapter.publish({ name: handle, handle, bio: `${handle} bio` });
-  return { vault, adapter, principal: await myPrincipal(vault), authorId };
+  return { vault, adapter, client, principal: await myPrincipal(vault), authorId };
 }
 
 async function setup() {
@@ -208,5 +208,42 @@ describe("Discover block: local, refuses requests, keeps chats", () => {
     expect((await alice.adapter.read()).cards.map((c) => c.id)).not.toContain(bob.principal);
     expect(await alice.adapter.unblock(bob.principal)).toEqual([]);
     expect((await alice.adapter.read()).cards.map((c) => c.id)).toContain(bob.principal);
+  });
+});
+
+describe("Discover read with a damaged accepted reply", () => {
+  it("a damaged accepted reply still loads cards, a good one in the same read is imported, and no marker is written for the damaged one", async () => {
+    const { alice, bob, eve: carol } = await setup();
+    await alice.adapter.request(bob.principal);
+    await alice.adapter.request(carol.principal);
+    // Bob's accept goes through the real signed client with a sealed value that is not a connect.
+    await bob.client.execute({ action: "accept", target: alice.principal, sealed: "{not a connect" });
+    await carol.adapter.accept(alice.principal);
+    const data = await alice.adapter.read();
+    expect(data.cards.map((c) => c.id)).toContain(bob.principal);
+    expect((await listConnections(alice.vault)).map((c) => c.id)).toEqual(["eve-id"]);
+    expect(data.failedImports).toBe(1);
+    expect(await alice.vault.getJson(`discover-connect:${alice.principal}:${bob.principal}`)).toBeNull();
+  });
+
+  it("a failed import is retried on the next read and counted again while it still fails", async () => {
+    const { alice, bob } = await setup();
+    await alice.adapter.request(bob.principal);
+    await bob.client.execute({ action: "accept", target: alice.principal, sealed: "{not a connect" });
+    expect((await alice.adapter.read()).failedImports).toBe(1);
+    expect((await alice.adapter.read()).failedImports).toBe(1);
+    expect(await listConnections(alice.vault)).toEqual([]);
+  });
+
+  it("a locked vault still rejects the read instead of counting it as a failed import", async () => {
+    const { alice, bob } = await setup();
+    await alice.adapter.request(bob.principal);
+    await bob.adapter.accept(alice.principal);
+    const real = alice.vault.getJson.bind(alice.vault);
+    vi.spyOn(alice.vault, "getJson").mockImplementation(async (id: string) => {
+      if (id.startsWith("discover-connect:")) throw new VaultLockedError("The vault is locked.");
+      return real(id);
+    });
+    await expect(alice.adapter.read()).rejects.toBeInstanceOf(VaultLockedError);
   });
 });

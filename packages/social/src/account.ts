@@ -48,12 +48,18 @@ export function createAccountClient(url: string, publishableKey: string) {
   // Loaded on first use: supabase-js reads localStorage as soon as it is imported, which throws where
   // storage is blocked and stopped every screen that imports this file from loading.
   let loading: Promise<SupabaseClient> | null = null;
+  // A failed load is forgotten, so the next call (for example "Try again") loads again.
   const connect = () =>
-    (loading ??= import("@supabase/supabase-js").then(({ createClient }) =>
-      createClient(url, publishableKey, {
-        auth: { flowType: "pkce", storageKey: ACCOUNT_STORAGE_KEY, detectSessionInUrl: true, persistSession: true },
-      }),
-    ));
+    (loading ??= import("@supabase/supabase-js")
+      .then(({ createClient }) =>
+        createClient(url, publishableKey, {
+          auth: { flowType: "pkce", storageKey: ACCOUNT_STORAGE_KEY, detectSessionInUrl: true, persistSession: true },
+        }),
+      )
+      .catch((error: unknown) => {
+        loading = null;
+        throw error;
+      }));
 
   async function user(): Promise<AccountUser | null> {
     const supabase = await connect();
@@ -121,6 +127,7 @@ export function createAccountClient(url: string, publishableKey: string) {
     async addByUsername(username: string): Promise<"pending" | "accepted"> {
       const found = await rpc<{ user_id: string }[]>("find_username", { name: username });
       if (found.length === 0) throw new SocialError("blocked", "No one has that username.");
+      if (found[0].user_id === (await user())?.id) throw new SocialError("blocked", "That's your own username.");
       return rpc("request_connection", { target: found[0].user_id });
     },
     async respond(requesterId: string, accept: boolean): Promise<void> {

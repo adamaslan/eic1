@@ -119,7 +119,7 @@ test('local automatic chat: no manual setup or Check steps needed, synthetic adm
  await aContext.close();await bContext.close();
 });
 
-test('two tabs on one chat: the lock loser refreshes when the winner applies (broadcast)',async({browser})=>{
+test('two tabs on one chat: the lock loser refreshes when the winner applies (broadcast)',async({browser},testInfo)=>{
  const friendContext=await browser.newContext({viewport:{width:1280,height:900}});
  const sharedContext=await browser.newContext({viewport:{width:390,height:844}});
  const fx=relayFixture();
@@ -157,6 +157,6 @@ test('two tabs on one chat: the lock loser refreshes when the winner applies (br
  await expect(tabA.getByText('sealed cross-tab broadcast message',{exact:true})).toBeVisible();console.log('arrivedLoser');
  await expect(tabB.getByText('sealed cross-tab broadcast message',{exact:true})).toHaveCount(1);
  await expect(tabA.getByText('sealed cross-tab broadcast message',{exact:true})).toHaveCount(1);
- await tabA.bringToFront();await tabA.screenshot({path:'/downloads/eic-auto-crosstab-mobile-loser.png',fullPage:true});
+ await tabA.bringToFront();await tabA.screenshot({path:testInfo.outputPath('crosstab-mobile-loser.png'),fullPage:true});
  await friendContext.close();await sharedContext.close();
 });

@@ -113,3 +113,12 @@ describe("Discover local state, not a hosted directory", () => {
     expect(model.state.blocked).toEqual([]);
   });
 });
+
+describe("Discover accepted connects that could not be added", () => {
+  it("names the failed import in the notice and still shows the directory", async () => {
+    const { model, adapter } = fixture();
+    vi.mocked(adapter.read).mockResolvedValueOnce({ cards: [card], ownCard: null, incoming: [], blocked: [], failedImports: 1 });
+    await model.load();
+    expect(model.state).toMatchObject({ ready: true, cards: [card], notice: "Someone accepted your request, but their connect couldn't be added. Ask them for a connect link." });
+  });
+});

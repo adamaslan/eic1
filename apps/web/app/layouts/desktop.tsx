@@ -12,7 +12,7 @@ import { useSessionStore } from "~/platform/session";
 import { useCassetteBookmark } from "~/platform/use-cassette-bookmark";
 import { useThemeStore } from "~/platform/theme-store";
 import type { StartItem } from "~/ui95/StartMenu";
-import { RELAY_APPLIED_EVENT, startRelayBackground } from "~/platform/relay-background";
+import { createRelayAppliedAnnouncer, startRelayBackground } from "~/platform/relay-background";
 import { useInbox } from "~/platform/use-inbox";
 
 const TABS = [
@@ -53,7 +53,7 @@ export default function DesktopLayout() {
   const now = useClock();
   const graphEnabled = useFeatureEnabled(vault, "graph");
   // Unread conversations for the Messages tab badge, the way Direct shows a count on its icon.
-  const unreadThreads = useInbox(vault)?.filter((entry) => entry.unread > 0).length ?? 0;
+  const unreadThreads = useInbox(vault).entries?.filter((entry) => entry.unread > 0).length ?? 0;
   const tabs = TABS.filter((tab) => (tab.id === "graph" ? graphEnabled : true));
   const party = useThemeStore((state) => state.theme.motion === "party");
   const transitionStyle = useThemeStore((state) => state.theme.transition);
@@ -79,10 +79,13 @@ export default function DesktopLayout() {
   useEffect(() => {
     const endpoint = import.meta.env.VITE_EIC_RELAY_ENDPOINT as string | undefined;
     if (!vault || !endpoint) return;
-    return startRelayBackground({
+    // Tells this tab and the others when a pass saved something, so every open chat and inbox repaints.
+    const announcer = createRelayAppliedAnnouncer();
+    const stop = startRelayBackground({
       vault, endpoint, isCurrent: () => useSessionStore.getState().vault === vault,
-      onPass: (result) => { if (result.received > 0 || (result.receipts ?? 0) > 0) window.dispatchEvent(new Event(RELAY_APPLIED_EVENT)); },
+      onPass: (result) => { if (result.received > 0 || (result.receipts ?? 0) > 0) announcer.announce(); },
     });
+    return () => { stop(); announcer.close(); };
   }, [vault]);
 
   if (!vault && resuming) {
