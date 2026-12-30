@@ -74,11 +74,27 @@ EIC_PGLITE_MODULE="$PWD/node_modules/@electric-sql/pglite/dist/index.js" npx vit
 
 ## Owner steps before real people can join Discover
 
-1. 🖱 **Dashboard:** Supabase, SQL editor, run this read-only check:
-   `select public.eic_relay_config();`
-   If the result has no `self_enroll_per_day`, only one new person can join per day.
-2. 🖱 **Dashboard:** in the same editor, paste and run all of `supabase/local-draft/hosted-relay-v4-self-enroll-limit.sql`
-   (it replaces two functions and changes no data). Run the check in step 1 again and expect `self_enroll_per_day`.
+1. 🖱 **Dashboard:** Supabase, SQL editor. Run this read-only check of what is already applied:
+
+   ```sql
+   select
+     to_regprocedure('public.eic_relay_is_member(text)') is not null as v2_members,
+     to_regprocedure('public.eic_relay_claim_self_enroll(integer)') is not null as self_enroll,
+     exists (select 1 from information_schema.columns where table_schema = 'eic_relay'
+       and table_name = 'members' and column_name = 'self_enrolled') as v3_admission,
+     to_regclass('eic_relay.directory_state') is not null as directory,
+     public.eic_relay_config() ? 'self_enroll_per_day' as v4_limit;
+   ```
+
+2. 🖱 **Dashboard:** for each column that is `false`, paste and run that file in the same editor, **in this order**.
+   Do not rerun a file whose column is `true`. v4 fails without `self_enroll` and `v3_admission` in place.
+   - `v2_members`: `supabase/local-draft/hosted-relay-v2-members.sql`
+   - `self_enroll`: `supabase/local-draft/hosted-self-enroll.sql`
+   - `v3_admission`: `supabase/local-draft/hosted-relay-v3-admission.sql`
+   - `directory`: `supabase/local-draft/hosted-directory.sql`
+   - `v4_limit`: `supabase/local-draft/hosted-relay-v4-self-enroll-limit.sql` (replaces two functions, changes no data)
+
+   Run the check again and expect five `true`.
 3. 🖱 **Dashboard:** Cloudflare Turnstile, create a widget for the site's domain: https://dash.cloudflare.com/?to=/:account/turnstile
 4. 🖱 **Dashboard:** Supabase, Edge Functions, secrets: set `TURNSTILE_SECRET_KEY` to the widget's secret key.
 5. 🖱 **Dashboard:** Netlify, site environment variables: set `VITE_EIC_TURNSTILE_SITE_KEY` to the widget's site key, then redeploy.

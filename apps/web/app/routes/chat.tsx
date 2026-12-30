@@ -27,7 +27,7 @@ import { detectSyncNetwork } from "~/platform/sync-fetcher";
 import { runForegroundCatchUp, startForegroundRelay } from "~/platform/foreground-relay";
 import { announceRelayApplied, RELAY_APPLIED_EVENT } from "~/platform/relay-background";
 import {
-  applyCatchUpOutcome,
+  applyCatchUpOutcome, reloadWhenSeen,
   createThreadReload,
   handleLockLost,
   listenForApplied,
@@ -357,6 +357,8 @@ export default function Chat({ params }: Route.ComponentProps) {
   }, []);
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
+  // Set on any lock loss; cleared only by a reload that pulled the winner's writes.
+  const contentionRef = useRef<ContentionFlag>({ dirty: false });
   // "Relay confirmation is pending" is true only while a sent message is still queued. Once every message is
   // accepted or delivered, keeping it would contradict the status shown on each message.
   useEffect(() => {
@@ -367,12 +369,13 @@ export default function Chat({ params }: Route.ComponentProps) {
   // reads "unchanged". Repaint on its announcement so the open thread never lags the vault.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const onApplied = () => { void reloadRef.current().catch(() => undefined); };
+    const onApplied = () => {
+      void reloadWhenSeen({ visible: () => document.visibilityState === "visible", reload: reloadRef.current, contention: contentionRef.current })
+        .catch(() => undefined);
+    };
     window.addEventListener(RELAY_APPLIED_EVENT, onApplied);
     return () => window.removeEventListener(RELAY_APPLIED_EVENT, onApplied);
   }, []);
-  // Set on any lock loss; cleared only by a reload that pulled the winner's writes.
-  const contentionRef = useRef<ContentionFlag>({ dirty: false });
   useEffect(() => {
     const channel = appliedChannelRef.current;
     if (!channel || !connectionId) return;

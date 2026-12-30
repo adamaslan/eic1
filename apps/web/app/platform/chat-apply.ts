@@ -181,3 +181,12 @@ export function listenForApplied(
   channel.addEventListener("message", listener);
   return () => channel.removeEventListener("message", listener);
 }
+
+/**
+ * A save announced from elsewhere (another pass, another tab). Reloading a thread marks it read, so a hidden
+ * tab must not do it: it keeps the refresh owed, and the next poll in a visible tab pays it.
+ */
+export async function reloadWhenSeen(deps: { visible: () => boolean; reload: () => Promise<void>; contention: ContentionFlag }): Promise<void> {
+  if (!deps.visible()) { deps.contention.dirty = true; return; }
+  await deps.reload();
+}
