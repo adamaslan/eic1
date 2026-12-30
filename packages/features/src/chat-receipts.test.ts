@@ -8,6 +8,8 @@ import {
   applyInboundChatEnvelope,
   listChatThread,
   listOutboundChatEnvelopes,
+  markSnapshotConfirmed,
+  markThreadRead,
   outboundStatus,
   sendChatMessage,
   type ChatDeps,
@@ -90,5 +92,66 @@ describe("delivery receipts", () => {
     const sent = await sendChatMessage(bob, aliceConn, "x", deps);
     const inbound = (await applyInboundChatEnvelope(alice, sent.envelope, deps)).message!;
     expect(() => outboundStatus(inbound)).toThrow("Only sent messages");
+  });
+});
+
+// Wraps a vault so the first listJson made by the call under test is followed by `during`, which runs after the
+// read returned its (now stale) rows. Models another writer landing between a read and its write.
+function interleave(real: UnlockedVault, during: () => Promise<unknown>): UnlockedVault {
+  let armed = true;
+  return new Proxy(real, {
+    get(target, prop) {
+      if (prop === "listJson") {
+        return async (...args: unknown[]) => {
+          const rows = await (target.listJson as (...a: unknown[]) => Promise<unknown[]>).apply(target, args);
+          if (armed) { armed = false; await during(); }
+          return rows;
+        };
+      }
+      const value = Reflect.get(target, prop);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+describe("overlapping chat record writes keep each other's fields", () => {
+  it("a receipt landing during a snapshot confirmation keeps both acceptedAt and deliveredAt", async () => {
+    const { alice, bob } = await pairedVaults();
+    const aliceConn = (await listConnections(bob)).find((c) => c.id === "alice-id")!;
+    const sent = await sendChatMessage(bob, aliceConn, "hi alice", deps);
+    const signature = (sent.envelope as { signature: string }).signature;
+    await applyInboundChatEnvelope(alice, sent.envelope, deps);
+    const receipt = (await listOutboundChatEnvelopes(alice)).get("bob-id")![0];
+    const wrapped = interleave(bob, async () => { await applyInboundChatEnvelope(bob, receipt, deps); });
+    await markSnapshotConfirmed(wrapped, { outbound: [signature], receipted: [] }, NOW.toISOString());
+    const [stored] = await listChatThread(bob, "alice-id");
+    expect(stored.acceptedAt).toBeTruthy();
+    expect(stored.deliveredAt).toBeTruthy();
+  });
+
+  it("a read landing during a snapshot confirmation keeps both readAt and receiptPublishedAt", async () => {
+    const { alice, bob } = await pairedVaults();
+    const bobConn = (await listConnections(alice)).find((c) => c.id === "bob-id")!;
+    const fromAlice = await sendChatMessage(alice, bobConn, "hi bob", deps);
+    await applyInboundChatEnvelope(bob, fromAlice.envelope, deps);
+    const inboundSig = (fromAlice.envelope as { signature: string }).signature;
+    const wrapped = interleave(bob, async () => { await markThreadRead(bob, "alice-id", new Date("2026-11-20T12:05:00Z")); });
+    await markSnapshotConfirmed(wrapped, { outbound: [], receipted: [inboundSig] }, NOW.toISOString());
+    const [stored] = await listChatThread(bob, "alice-id");
+    expect(stored.receiptPublishedAt).toBeTruthy();
+    expect(stored.readAt).not.toBeNull();
+  });
+
+  it("a confirmation landing during markThreadRead keeps both readAt and receiptPublishedAt", async () => {
+    const { alice, bob } = await pairedVaults();
+    const bobConn = (await listConnections(alice)).find((c) => c.id === "bob-id")!;
+    const fromAlice = await sendChatMessage(alice, bobConn, "hi bob", deps);
+    await applyInboundChatEnvelope(bob, fromAlice.envelope, deps);
+    const inboundSig = (fromAlice.envelope as { signature: string }).signature;
+    const wrapped = interleave(bob, async () => { await markSnapshotConfirmed(bob, { outbound: [], receipted: [inboundSig] }, NOW.toISOString()); });
+    expect(await markThreadRead(wrapped, "alice-id", new Date("2026-11-20T12:05:00Z"))).toBe(1);
+    const [stored] = await listChatThread(bob, "alice-id");
+    expect(stored.readAt).not.toBeNull();
+    expect(stored.receiptPublishedAt).toBeTruthy();
   });
 });

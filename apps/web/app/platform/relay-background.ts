@@ -23,6 +23,41 @@ export const relayPolicy = networkPolicy;
 /** Fired on window when a background pass saved messages or receipts, so an open chat repaints. Its own poll would read "unchanged". */
 export const RELAY_APPLIED_EVENT = "eic-relay-applied";
 
+interface AppliedChannel {
+  postMessage(message: unknown): void;
+  close(): void;
+  onmessage: ((event: { data: unknown }) => void) | null;
+}
+
+/**
+ * Tells every open tab that a background pass saved something. Each tab's pass shares one vault cursor, so another
+ * tab's pass reads "unchanged" and would never repaint. A post carries no content or ids: it only means "re-read".
+ * A received post fires the local event without posting again, so tabs do not echo each other.
+ */
+export function createRelayAppliedAnnouncer(
+  deps: { target?: EventTarget; channel?: AppliedChannel | null } = {},
+): { announce(): void; close(): void } {
+  const target = deps.target ?? window;
+  const channel = deps.channel !== undefined
+    ? deps.channel
+    : typeof BroadcastChannel !== "undefined" ? (new BroadcastChannel("eic-relay-applied") as AppliedChannel) : null;
+  let closed = false;
+  const fire = () => target.dispatchEvent(new Event(RELAY_APPLIED_EVENT));
+  if (channel) channel.onmessage = () => { if (!closed) fire(); };
+  return {
+    announce() {
+      if (closed) return;
+      fire();
+      channel?.postMessage("applied");
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      if (channel) { channel.onmessage = null; channel.close(); }
+    },
+  };
+}
+
 export async function runRelayPass(vault: UnlockedVault, endpoint: string, now: () => Date = () => new Date()): Promise<{ sent: boolean; received: number; failed: number; receipts?: number }> {
   const settings = await loadSettings(vault);
   const policy = relayPolicy(detectSyncNetwork(), settings.syncOnCellular);

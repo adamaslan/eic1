@@ -107,6 +107,7 @@ export const PURPOSES: readonly Purpose[] = [
     storage: [
       { kind: "broadcastChannel", key: "eic-vault-lock" },
       { kind: "broadcastChannel", key: "eic-chat-applied" },
+      { kind: "broadcastChannel", key: "eic-relay-applied" },
     ],
     leavesDevice: false,
     defaultOn: true,

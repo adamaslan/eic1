@@ -1,3 +1,4 @@
+import { VaultLockedError } from "@veil/core";
 import { blockDiscoverPerson, importSealedConnect, listDiscoverBlocks, myPrincipal, sealConnectBundle, SignedDirectoryClient, unblockDiscoverPerson, type DirectoryRead } from "@veil/features";
 import type { UnlockedVault } from "@veil/vault";
 import type { DirectoryAdapter } from "./discover-controller";
@@ -32,9 +33,16 @@ export function signedDirectoryAdapter(client: SignedDirectoryClient, vault: Unl
       const isBlocked = (id: string) => blocked.some((person) => person.id === id);
       // Accepted connects I requested: import the bundle the target sent back. Never from someone I blocked,
       // even if I asked them before blocking.
+      // One damaged reply must not block the directory or the other accepts. A locked vault is not a bad reply.
+      let failedImports = 0;
       for (const request of options?.statusOnly ? [] : data.requests) {
         if (request.from === me && request.status === "accepted" && request.acceptSealed && !isBlocked(request.to)) {
-          await importIfNew(request.from, request.to, request.acceptSealed, request.toPubkey);
+          try {
+            await importIfNew(request.from, request.to, request.acceptSealed, request.toPubkey);
+          } catch (error) {
+            if (error instanceof VaultLockedError) throw error;
+            failedImports += 1;
+          }
         }
       }
       // A blocked person's pending request is declined, so it keeps no sealed material and cannot come back.
@@ -46,6 +54,7 @@ export function signedDirectoryAdapter(client: SignedDirectoryClient, vault: Unl
         ownCard: data.ownCard ? { id: data.ownCard.id, name: data.ownCard.name, handle: data.ownCard.handle, bio: data.ownCard.bio } : null,
         incoming: pending.filter((r) => !isBlocked(r.from)).map((r) => r.from),
         blocked,
+        failedImports,
       };
     },
     publish: async (card) => {

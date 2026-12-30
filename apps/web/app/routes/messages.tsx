@@ -14,7 +14,7 @@ export function meta(_args: Route.MetaArgs) {
 
 // Pure presentational half, exported for render tests. Instagram Direct layout: a story-style
 // row of friends to start a chat in one tap, a search box, then conversations newest first.
-export function InboxView({ entries, query, onQuery, now }: { entries: InboxEntry[] | null; query: string; onQuery: (value: string) => void; now: Date }) {
+export function InboxView({ entries, failed = false, query, onQuery, now }: { entries: InboxEntry[] | null; failed?: boolean; query: string; onQuery: (value: string) => void; now: Date }) {
   const shown = entries ? filterInbox(entries, query) : [];
   const unreadThreads = entries?.filter((e) => e.unread > 0).length ?? 0;
   return (
@@ -45,7 +45,11 @@ export function InboxView({ entries, query, onQuery, now }: { entries: InboxEntr
           />
         </label>
         {entries === null ? (
-          <p>Loading…</p>
+          failed ? (
+            <p role="alert" className="bg-white p-4 font-bold">Your messages couldn&apos;t be loaded. Reload the page to try again.</p>
+          ) : (
+            <p>Loading…</p>
+          )
         ) : entries.length === 0 ? (
           <div className="flex flex-col items-center gap-2 bg-white p-4 text-center">
             <p className="text-[28px]" aria-hidden="true">💌</p>
@@ -93,7 +97,7 @@ export function InboxView({ entries, query, onQuery, now }: { entries: InboxEntr
 
 export default function Messages() {
   const vault = useSessionStore((state) => state.vault);
-  const entries = useInbox(vault);
+  const { entries, failed } = useInbox(vault);
   const [query, setQuery] = useState("");
   const navigate = useNavigate();
   return (
@@ -106,7 +110,7 @@ export default function Messages() {
         if (query.trim() && matches.length === 1) navigate(`/chat/${matches[0].connection.id}`);
       }}
     >
-      <InboxView entries={entries} query={query} onQuery={setQuery} now={new Date()} />
+      <InboxView entries={entries} failed={failed} query={query} onQuery={setQuery} now={new Date()} />
     </div>
   );
 }

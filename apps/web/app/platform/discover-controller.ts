@@ -4,7 +4,7 @@ export type DirectoryCard = { id: string; name: string; handle: string; bio: str
 export type PublicCardDraft = Omit<DirectoryCard, "id">;
 export type BlockedPerson = { id: string; name: string; handle: string };
 export interface DirectoryAdapter {
-  read(options?: { statusOnly: boolean }): Promise<{ cards: DirectoryCard[]; ownCard: DirectoryCard | null; incoming: string[]; blocked: BlockedPerson[] }>;
+  read(options?: { statusOnly: boolean }): Promise<{ cards: DirectoryCard[]; ownCard: DirectoryCard | null; incoming: string[]; blocked: BlockedPerson[]; failedImports?: number }>;
   publish(draft: PublicCardDraft): Promise<DirectoryCard>;
   hide(): Promise<void>;
   // Idempotent per signed identity + target: retrying after a lost response must not duplicate requests.
@@ -54,7 +54,8 @@ export class DirectoryController {
     try {
       const data = await this.adapter.read(statusOnly ? { statusOnly: true } : undefined); const ownCard = data.ownCard ? publicCard(data.ownCard) : null;
       const cards = data.cards.map(publicCard).filter((card) => card.id !== ownCard?.id);
-      this.update({ ready: true, loadStatus: "ready", checkingVisibility: false, ownCard, cards, incoming: data.incoming, blocked: data.blocked, visibility: ownCard ? "listed" : "hidden" });
+      const notice = (data.failedImports ?? 0) > 0 ? "Someone accepted your request, but their connect couldn't be added. Ask them for a connect link." : "";
+      this.update({ ready: true, loadStatus: "ready", checkingVisibility: false, ownCard, cards, incoming: data.incoming, blocked: data.blocked, visibility: ownCard ? "listed" : "hidden", notice });
     } catch (error) {
       this.invalidate({
         error: statusOnly ? "Couldn't check visibility. Your change won't be sent again." : "Couldn't load Discover. Try again.",
