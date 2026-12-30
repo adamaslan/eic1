@@ -28,6 +28,7 @@ import type { Route } from "./+types/draw";
 import { Button95 } from "~/ui95/Button95";
 import { Window } from "~/ui95/Window";
 import { useSessionStore } from "~/platform/session";
+import { whileSaving } from "~/platform/save-guard";
 import { newItemId } from "~/platform/vault-service";
 
 export function meta(_args: Route.MetaArgs) {
@@ -621,7 +622,8 @@ export default function Draw() {
     try {
       const mime = mimeFor(format);
       const quality = format === "jpeg" ? JPEG_QUALITY : undefined;
-      const { bytes, thumb } = await encodeDrawingMedia(canvas, mime, quality);
+      // Encoding runs before the vault write, so it needs the leave prompt too.
+      const { bytes, thumb } = await whileSaving(() => encodeDrawingMedia(canvas, mime, quality));
       const media: ComposedMedia[] = [{ bytes, thumb, mime }];
       await saveComposedItem(
         vault,
