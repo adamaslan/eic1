@@ -73,9 +73,13 @@ test("the aborted Netlify injection chain is excluded by source URL", async ({ p
   // Abort the injected chain here, explicitly, rather than relying on the fixture: the
   // fixture stops isolating on production (EIC_TARGET_URL) by design, so on prod these
   // requests would really succeed and this control would see no aborted chain at all.
-  await page.route("**/.netlify/scripts/**", (route) => route.abort());
-  await page.route("https://cdn.segment.com/**", (route) => route.abort());
-  await page.route("https://app.netlify.com/cdp**", (route) => route.abort());
+  // Only on a remote target: on local and preview runs the fixture's own blocks must
+  // do the work, so this control still fails if watchRuntime stops registering them.
+  if (process.env.EIC_TARGET_URL) {
+    await page.route("**/.netlify/scripts/**", (route) => route.abort());
+    await page.route("https://cdn.segment.com/**", (route) => route.abort());
+    await page.route("https://app.netlify.com/cdp**", (route) => route.abort());
+  }
   await page.goto("/");
   for (const src of [
     "/.netlify/scripts/cdp",
