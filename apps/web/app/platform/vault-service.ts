@@ -11,6 +11,7 @@ import {
   type VaultDeps,
 } from "@veil/vault";
 import { IndexedDbVaultStore } from "./indexeddb-store";
+import { guardVaultWrites, whileSaving } from "./save-guard";
 import { clearSession, discardSavedSession, currentLockMarker, loadSession, saveSession } from "./session-persist";
 import { DEFAULT_SESSION_POLICY, newSessionTiming, sessionDuration, sessionIdleRemaining, validPolicy, currentSessionActivityId, hasReplacedSessionActivity, type SessionPolicy } from "./session-policy";
 
@@ -45,7 +46,7 @@ async function openRemembered(passphrase: string, policy: SessionPolicy, create:
   const marker = currentLockMarker();
   if (marker === "storage-unavailable") throw new VaultLockedError("Session storage is unavailable.");
   const { vault, key } = await (create ? createVaultKeyed(deps, passphrase) : unlockVaultKeyed(deps, passphrase));
-  try { return { vault, ...await remember(key, policy, marker) }; }
+  try { return { vault: guardVaultWrites(vault), ...await remember(key, policy, marker) }; }
   catch (error) { vault.lock(); throw error; }
 }
 export function vaultCreate(passphrase: string, policy: SessionPolicy = DEFAULT_SESSION_POLICY) {
@@ -66,7 +67,7 @@ export async function vaultResume() {
       vault.lock();
       return null;
     }
-    return { vault, expiresAt: saved.expiresAt, lockMarker: saved.lockMarker ?? null, timing: saved.timing };
+    return { vault: guardVaultWrites(vault), expiresAt: saved.expiresAt, lockMarker: saved.lockMarker ?? null, timing: saved.timing };
   } catch {
     // loadSession already rejects invalid records atomically. A stale/failed
     // resume must not delete another tab's replacement or its durable fence.
@@ -87,7 +88,7 @@ export function vaultExport(): Promise<string> {
 }
 
 export async function vaultImport(text: string): Promise<{ records: number }> {
-  const result = await importBackup(deps, text);
+  const result = await whileSaving(() => importBackup(deps, text));
   await clearSession();
   return result;
 }
