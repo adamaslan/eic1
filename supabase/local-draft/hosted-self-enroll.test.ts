@@ -9,7 +9,7 @@ const db = new PGlite();
 
 beforeAll(async () => {
   await db.exec("create role anon; create role authenticated; create role service_role;");
-  for (const file of ["hosted-relay.sql", "hosted-relay-v2-members.sql", "hosted-directory.sql", "hosted-self-enroll.sql", "hosted-relay-v3-admission.sql"]) {
+  for (const file of ["hosted-relay.sql", "hosted-relay-v2-members.sql", "hosted-directory.sql", "hosted-self-enroll.sql", "hosted-relay-v3-admission.sql", "hosted-relay-v4-self-enroll-limit.sql"]) {
     await db.exec(await readFile(`supabase/local-draft/${file}`, "utf8"));
   }
   await db.query("update eic_relay.config set enabled=true, public_keys=$1, origins=$2", [["root-key"], ["https://eic.example"]]);
@@ -59,6 +59,13 @@ describe("eic_relay_claim_self_enroll", () => {
   });
   it("a zero budget disables self-enrollment in the database", async () => {
     expect((await claim(0)).value).toBe(false);
+  });
+  it("hands the server its daily limit, so more than one person can join in a day", async () => {
+    const { rows } = await db.query("select public.eic_relay_config() as value");
+    const limit = (rows[0] as { value: { self_enroll_per_day?: number } }).value.self_enroll_per_day ?? 0;
+    expect(limit).toBe(25);
+    expect((await claim(limit)).value).toBe(true);
+    expect((await claim(limit)).value).toBe(true);
   });
 });
 

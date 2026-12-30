@@ -30,25 +30,27 @@ interface AppliedChannel {
 }
 
 /**
- * Tells every open tab that a background pass saved something. Each tab's pass shares one vault cursor, so another
+ * Tells every open tab that something was saved from the relay. Each tab's pass shares one vault cursor, so another
  * tab's pass reads "unchanged" and would never repaint. A post carries no content or ids: it only means "re-read".
  * A received post fires the local event without posting again, so tabs do not echo each other.
+ * close() stops listening only. A pass still in flight when its layout unmounts must still be able to announce.
  */
 export function createRelayAppliedAnnouncer(
-  deps: { target?: EventTarget; channel?: AppliedChannel | null } = {},
+  deps: { target?: EventTarget; open?: () => AppliedChannel | null } = {},
 ): { announce(): void; close(): void } {
   const target = deps.target ?? window;
-  const channel = deps.channel !== undefined
-    ? deps.channel
-    : typeof BroadcastChannel !== "undefined" ? (new BroadcastChannel("eic-relay-applied") as AppliedChannel) : null;
+  const open = deps.open ?? (() => (typeof BroadcastChannel !== "undefined" ? (new BroadcastChannel("eic-relay-applied") as AppliedChannel) : null));
+  const channel = open();
   let closed = false;
   const fire = () => target.dispatchEvent(new Event(RELAY_APPLIED_EVENT));
   if (channel) channel.onmessage = () => { if (!closed) fire(); };
   return {
     announce() {
-      if (closed) return;
       fire();
-      channel?.postMessage("applied");
+      if (!closed) { channel?.postMessage("applied"); return; }
+      const late = open();
+      late?.postMessage("applied");
+      late?.close();
     },
     close() {
       if (closed) return;
@@ -56,6 +58,13 @@ export function createRelayAppliedAnnouncer(
       if (channel) { channel.onmessage = null; channel.close(); }
     },
   };
+}
+
+/** One-off announcement for a save made outside the background pass, such as an open chat receiving. */
+export function announceRelayApplied(): void {
+  const announcer = createRelayAppliedAnnouncer();
+  announcer.announce();
+  announcer.close();
 }
 
 export async function runRelayPass(vault: UnlockedVault, endpoint: string, now: () => Date = () => new Date()): Promise<{ sent: boolean; received: number; failed: number; receipts?: number }> {

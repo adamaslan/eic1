@@ -47,3 +47,40 @@ The chat route picks its controls from `VITE_EIC_RELAY_ENDPOINT` at build time.
 - **Set:** v2. Those v1 buttons are removed. Send stores the message locally, then commits an encrypted snapshot to the relay. "Check for messages" pulls replies and "Retry relay send" resends the saved snapshot without retyping. There is no setup button: the feed URL is prepared when you share or accept a connect link, and accepting a member's link enrolls your key.
 
 Turning v2 on before the relay is deployed and enabled leaves chat with no working delivery path, because v1 is hidden. Set the variable only after the deployed disabled/negative tests pass.
+
+## Testing Discover and messaging
+
+Written by Claude Sonnet 5.6 (claude-sonnet-5-6), 2026-12-30.
+
+Run all of these from the repo root. None of them touches the hosted project.
+
+**Automated: real Edge entry, real SQL (PGlite), real browsers.**
+
+```bash
+npm run test:e2e:relay
+```
+
+**By hand: three test accounts, each in its own window, already listed in Discover.** The data is gone when you stop it.
+
+```bash
+npm run testers
+```
+
+**Hosted SQL rules.**
+
+```bash
+EIC_PGLITE_MODULE="$PWD/node_modules/@electric-sql/pglite/dist/index.js" npx vitest run --config supabase/local-draft/hosted-vitest.config.ts
+```
+
+## Owner steps before real people can join Discover
+
+1. 🖱 **Dashboard:** Supabase, SQL editor, run this read-only check:
+   `select public.eic_relay_config();`
+   If the result has no `self_enroll_per_day`, only one new person can join per day.
+2. 🖱 **Dashboard:** in the same editor, paste and run all of `supabase/local-draft/hosted-relay-v4-self-enroll-limit.sql`
+   (it replaces two functions and changes no data). Run the check in step 1 again and expect `self_enroll_per_day`.
+3. 🖱 **Dashboard:** Cloudflare Turnstile, create a widget for the site's domain: https://dash.cloudflare.com/?to=/:account/turnstile
+4. 🖱 **Dashboard:** Supabase, Edge Functions, secrets: set `TURNSTILE_SECRET_KEY` to the widget's secret key.
+5. 🖱 **Dashboard:** Netlify, site environment variables: set `VITE_EIC_TURNSTILE_SITE_KEY` to the widget's site key, then redeploy.
+
+<!-- model-stamp: Claude Sonnet 5.6 (claude-sonnet-5-6) | session 01Sh4FFW | 2026-12-30 | editor -->

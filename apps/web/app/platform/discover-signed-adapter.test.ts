@@ -79,6 +79,19 @@ describe("Discover connect carries a feed to pull from", () => {
 });
 
 describe("Discover connect: request, accept, then chat", () => {
+  it("a connect that saved but could not be marked is not reported as failed", async () => {
+    const { alice, bob } = await setup();
+    await alice.adapter.request(bob.principal); await bob.adapter.accept(alice.principal);
+    const real = alice.vault.putJson.bind(alice.vault);
+    vi.spyOn(alice.vault, "putJson").mockImplementation(async (store, key, value) => {
+      if (key.startsWith("discover-connect:")) throw new Error("storage full");
+      return real(store, key, value);
+    });
+    const data = await alice.adapter.read();
+    expect(data.failedImports).toBe(0);
+    expect((await listConnections(alice.vault)).map((c) => c.id)).toHaveLength(1);
+  });
+
   it("a pending request creates no connection on either side", async () => {
     const { alice, bob } = await setup();
     await alice.adapter.request(bob.principal);

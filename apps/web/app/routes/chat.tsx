@@ -25,7 +25,7 @@ import { useSessionStore } from "~/platform/session";
 import { useSocial } from "~/platform/use-social";
 import { detectSyncNetwork } from "~/platform/sync-fetcher";
 import { runForegroundCatchUp, startForegroundRelay } from "~/platform/foreground-relay";
-import { RELAY_APPLIED_EVENT } from "~/platform/relay-background";
+import { announceRelayApplied, RELAY_APPLIED_EVENT } from "~/platform/relay-background";
 import {
   applyCatchUpOutcome,
   createThreadReload,
@@ -425,7 +425,11 @@ export default function Chat({ params }: Route.ComponentProps) {
             await applyCatchUpOutcome(result, {
               active,
               reload,
-              onApplied: () => appliedChannelRef.current?.postMessage({ connectionId }),
+              onApplied: () => {
+                appliedChannelRef.current?.postMessage({ connectionId });
+                // Inbox and unread badge, here and in other tabs.
+                announceRelayApplied();
+              },
               // Skipped chunks: backoff alone would silently hide this. Keep polling
               // (a changed manifest restarts the fetch retry budget) and surface recovery.
               onSkipped: () => setRelayNotice(AUTO_NOTICE_SKIPPED),
@@ -532,6 +536,7 @@ export default function Chat({ params }: Route.ComponentProps) {
       } else {
         const result = await syncConnection(vault, connection, { fetch: signedRelayFetcher(vault, relayEndpoint), network: detectSyncNetwork(), retryFailed: true, newId: newItemId, now: new Date() });
         setRelayNotice(`Received ${result.appliedChat} new encrypted messages. ${result.status}.`);
+        if (result.appliedChat > 0) announceRelayApplied();
         await reload();
       }
     } catch (caught) { setRelayNotice(caught instanceof AppError ? caught.message : "The encrypted relay is unavailable. Local messages and manual handoff are kept."); }
