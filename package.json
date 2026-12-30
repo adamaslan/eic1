@@ -10,6 +10,7 @@
     "@electric-sql/pglite": "^0.6.4",
     "@playwright/test": "^1.49.0",
     "@types/pg": "^8.23.1",
+    "esbuild": "0.28.1",
     "eslint": "^9.15.0",
     "eslint-plugin-react-hooks": "^5.2.0",
     "pg": "^8.23.1",
@@ -21,7 +22,9 @@
     "test": "vitest run",
     "lint": "eslint .",
     "test:e2e": "playwright test",
-    "verify:prod": "EIC_TARGET_URL=https://everybodyiscool.netlify.app playwright test e2e/prod.spec.ts"
+    "verify:prod": "EIC_TARGET_URL=https://everybodyiscool.netlify.app playwright test e2e/prod.spec.ts",
+    "test:e2e:relay": "playwright test -c playwright.relay.config.ts",
+    "testers": "node e2e/support/three-testers.mjs"
   },
   "dependencies": {
     "@netlify/blobs": "11.1.7"

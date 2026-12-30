@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@veil/features";
 import {
   applyCatchUpOutcome,
+  reloadWhenSeen,
   createThreadReload,
   handleLockLost,
   listenForApplied,
@@ -530,5 +531,20 @@ describe("contention flag hardening: only a completed refresh consumes", () => {
     await pending;
     expect(reload).not.toHaveBeenCalled();
     expect(contention.dirty).toBe(true);
+  });
+});
+
+describe("reloadWhenSeen", () => {
+  it("does not reload, and so does not mark read, while the tab is hidden", async () => {
+    const contention = { dirty: false }; let reloads = 0;
+    await reloadWhenSeen({ visible: () => false, reload: async () => { reloads += 1; }, contention });
+    expect(reloads).toBe(0);
+    expect(contention.dirty).toBe(true);
+  });
+  it("reloads in a visible tab", async () => {
+    const contention = { dirty: false }; let reloads = 0;
+    await reloadWhenSeen({ visible: () => true, reload: async () => { reloads += 1; }, contention });
+    expect(reloads).toBe(1);
+    expect(contention.dirty).toBe(false);
   });
 });

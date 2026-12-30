@@ -22,7 +22,12 @@ export function signedDirectoryAdapter(client: SignedDirectoryClient, vault: Unl
     const marker = connectMarker(vault, from, to);
     if (await vault.getJson(marker) === true) return;
     await importSealedConnect(vault, sealed, senderPubkey, { newId, now: CONNECT_CLOCK() });
-    await vault.putJson("settings", marker, true);
+    try {
+      await vault.putJson("settings", marker, true);
+    } catch (error) {
+      // The connection is already saved. Without the mark the next read imports it again, which is harmless.
+      if (error instanceof VaultLockedError) throw error;
+    }
   }
   async function fetchRaw(): Promise<DirectoryRead> { return client.execute({ action: "read" }); }
   return {

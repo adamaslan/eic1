@@ -70,6 +70,9 @@ test("signed connect links open the right chat; endpoint-unset sends stay local"
     await expect(bob.getByRole("button", { name: "Text a chat link" })).toHaveCount(0);
     await bob.getByLabel("Message", { exact: true }).fill("synthetic endpoint-unset local message");
     await bob.getByRole("button", { name: "Send", exact: true }).click();
+    // The box empties once the message is saved. Without this wait, the text check below can match the box
+    // itself and the reload interrupts the save.
+    await expect(bob.getByLabel("Message", { exact: true })).toHaveValue("");
     await expect(bob.getByText("synthetic endpoint-unset local message", { exact: true })).toHaveCount(1);
     await expect(bob.getByText(/cannot reach your friend until the relay is set up/)).toBeVisible();
     await bob.reload();

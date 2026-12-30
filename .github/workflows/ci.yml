@@ -65,6 +65,32 @@ jobs:
         if: always()
         run: supabase stop
 
+  # Discover and messaging with a relay configured: the real Edge entry on the real hosted SQL (PGlite),
+  # driven by browsers. The ordinary smoke run has no relay, so these specs skip there.
+  relay-flow:
+    name: discover and messaging end to end
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Hosted SQL rules
+        run: EIC_PGLITE_MODULE="$PWD/node_modules/@electric-sql/pglite/dist/index.js" npx vitest run --config supabase/local-draft/hosted-vitest.config.ts
+      - run: npx playwright install --with-deps chromium
+      - name: Discover to chat in real browsers
+        run: npm run test:e2e:relay
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: relay-playwright-report
+          path: playwright-report/
+          retention-days: 7
+
   lint:
     # Relevant tests and real app build run locally before publication.
     if: github.event_name == 'workflow_dispatch' && inputs.run_local_suites

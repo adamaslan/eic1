@@ -50,8 +50,8 @@ describe("relay applied announcer across tabs", () => {
   it("announcing reaches this tab once and the other tab exactly once", () => {
     const bus = fakeBus();
     const a = countingTarget(); const b = countingTarget();
-    const tabA = createRelayAppliedAnnouncer({ target: a.target, channel: bus.make() });
-    createRelayAppliedAnnouncer({ target: b.target, channel: bus.make() });
+    const tabA = createRelayAppliedAnnouncer({ target: a.target, open: () => bus.make() });
+    createRelayAppliedAnnouncer({ target: b.target, open: () => bus.make() });
     tabA.announce();
     expect(a.fired()).toBe(1);
     expect(b.fired()).toBe(1);
@@ -60,8 +60,8 @@ describe("relay applied announcer across tabs", () => {
   it("a received post is not posted again, so there is no echo loop", () => {
     const bus = fakeBus();
     const a = countingTarget(); const b = countingTarget();
-    const tabA = createRelayAppliedAnnouncer({ target: a.target, channel: bus.make() });
-    createRelayAppliedAnnouncer({ target: b.target, channel: bus.make() });
+    const tabA = createRelayAppliedAnnouncer({ target: a.target, open: () => bus.make() });
+    createRelayAppliedAnnouncer({ target: b.target, open: () => bus.make() });
     tabA.announce();
     expect(bus.posts()).toBe(1);
     expect(a.fired()).toBe(1);
@@ -69,21 +69,29 @@ describe("relay applied announcer across tabs", () => {
 
   it("without BroadcastChannel it still fires the local event", () => {
     const a = countingTarget();
-    const tabA = createRelayAppliedAnnouncer({ target: a.target, channel: null });
+    const tabA = createRelayAppliedAnnouncer({ target: a.target, open: () => null });
     expect(() => tabA.announce()).not.toThrow();
     expect(a.fired()).toBe(1);
   });
 
-  it("after close nothing fires, neither the local event nor a received post", () => {
+  it("a pass that finishes after its layout unmounted still reaches this tab and the others", () => {
     const bus = fakeBus();
     const a = countingTarget(); const b = countingTarget();
-    const tabA = createRelayAppliedAnnouncer({ target: a.target, channel: bus.make() });
-    const tabB = createRelayAppliedAnnouncer({ target: b.target, channel: bus.make() });
+    const tabA = createRelayAppliedAnnouncer({ target: a.target, open: () => bus.make() });
+    createRelayAppliedAnnouncer({ target: b.target, open: () => bus.make() });
     tabA.close();
     tabA.announce();
-    tabB.announce();
-    // B's own announce still fires B locally; the closed A hears nothing and fires nothing.
-    expect(a.fired()).toBe(0);
+    expect(a.fired()).toBe(1);
     expect(b.fired()).toBe(1);
+  });
+
+  it("after close a post from another tab fires nothing here", () => {
+    const bus = fakeBus();
+    const a = countingTarget(); const b = countingTarget();
+    const tabA = createRelayAppliedAnnouncer({ target: a.target, open: () => bus.make() });
+    const tabB = createRelayAppliedAnnouncer({ target: b.target, open: () => bus.make() });
+    tabA.close();
+    tabB.announce();
+    expect(a.fired()).toBe(0);
   });
 });

@@ -47,3 +47,56 @@ The chat route picks its controls from `VITE_EIC_RELAY_ENDPOINT` at build time.
 - **Set:** v2. Those v1 buttons are removed. Send stores the message locally, then commits an encrypted snapshot to the relay. "Check for messages" pulls replies and "Retry relay send" resends the saved snapshot without retyping. There is no setup button: the feed URL is prepared when you share or accept a connect link, and accepting a member's link enrolls your key.
 
 Turning v2 on before the relay is deployed and enabled leaves chat with no working delivery path, because v1 is hidden. Set the variable only after the deployed disabled/negative tests pass.
+
+## Testing Discover and messaging
+
+Written by Claude Sonnet 5.6 (claude-sonnet-5-6), 2026-12-30.
+
+Run all of these from the repo root. None of them touches the hosted project.
+
+**Automated: real Edge entry, real SQL (PGlite), real browsers.**
+
+```bash
+npm run test:e2e:relay
+```
+
+**By hand: three test accounts, each in its own window, already listed in Discover.** The data is gone when you stop it.
+
+```bash
+npm run testers
+```
+
+**Hosted SQL rules.**
+
+```bash
+EIC_PGLITE_MODULE="$PWD/node_modules/@electric-sql/pglite/dist/index.js" npx vitest run --config supabase/local-draft/hosted-vitest.config.ts
+```
+
+## Owner steps before real people can join Discover
+
+1. 🖱 **Dashboard:** Supabase, SQL editor. Run this read-only check of what is already applied:
+
+   ```sql
+   select
+     to_regprocedure('public.eic_relay_is_member(text)') is not null as v2_members,
+     to_regprocedure('public.eic_relay_claim_self_enroll(integer)') is not null as self_enroll,
+     exists (select 1 from information_schema.columns where table_schema = 'eic_relay'
+       and table_name = 'members' and column_name = 'self_enrolled') as v3_admission,
+     to_regclass('eic_relay.directory_state') is not null as directory,
+     public.eic_relay_config() ? 'self_enroll_per_day' as v4_limit;
+   ```
+
+2. 🖱 **Dashboard:** for each column that is `false`, paste and run that file in the same editor, **in this order**.
+   Do not rerun a file whose column is `true`. v4 fails without `self_enroll` and `v3_admission` in place.
+   - `v2_members`: `supabase/local-draft/hosted-relay-v2-members.sql`
+   - `self_enroll`: `supabase/local-draft/hosted-self-enroll.sql`
+   - `v3_admission`: `supabase/local-draft/hosted-relay-v3-admission.sql`
+   - `directory`: `supabase/local-draft/hosted-directory.sql`
+   - `v4_limit`: `supabase/local-draft/hosted-relay-v4-self-enroll-limit.sql` (replaces two functions, changes no data)
+
+   Run the check again and expect five `true`.
+3. 🖱 **Dashboard:** Cloudflare Turnstile, create a widget for the site's domain: https://dash.cloudflare.com/?to=/:account/turnstile
+4. 🖱 **Dashboard:** Supabase, Edge Functions, secrets: set `TURNSTILE_SECRET_KEY` to the widget's secret key.
+5. 🖱 **Dashboard:** Netlify, site environment variables: set `VITE_EIC_TURNSTILE_SITE_KEY` to the widget's site key, then redeploy.
+
+<!-- model-stamp: Claude Sonnet 5.6 (claude-sonnet-5-6) | session 01Sh4FFW | 2026-12-30 | editor -->
