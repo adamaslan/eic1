@@ -3,6 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link } from "react-router";
 import { AppError, timeAgo } from "@veil/core";
 import {
+  dayIndex,
+  getProfile,
+  helloOpeners,
   CHAT_BODY_MAX,
   configureRelayFeed, createRelayTransport, signedRelayFetcher,
   publishRelaySnapshot, syncConnection, loadSettings, networkPolicy,
@@ -64,6 +67,7 @@ export function ChatThreadView({
   onShareLink,
   onOlderLink,
   relay,
+  openers,
 }: {
   handle: string;
   authorId?: string;
@@ -80,6 +84,8 @@ export function ChatThreadView({
   onOlderLink?: () => void;
   /** v2 (Supabase relay). When present it REPLACES the v1 chat-link handoff controls. */
   relay?: { notice: string | null; onRetry: () => void; onCheck: () => void };
+  /** Suggested first lines for an empty chat. Choosing one only fills the message box. */
+  openers?: string[];
   /** Newest sent message the relay committed. Drives queued / accepted; delivered comes from the receipt. */
 }) {
   const endRef = useRef<HTMLDivElement>(null);
@@ -144,6 +150,15 @@ export function ChatThreadView({
               <p className="text-[14px] font-bold">@{handle}</p>
               <p>{verified ? "No messages yet. Say hi - the first one is on you." : "No messages yet."}</p>
               {verified && <button type="button" className="rounded-full bg-[var(--w95-title-a)] px-4 py-2 font-bold text-white" onClick={() => addEmoji("👋")}>👋 Wave</button>}
+              {verified && openers && openers.length > 0 && (
+                <ul className="flex flex-col gap-1" aria-label="Ways to say hello">
+                  {openers.map((opener) => (
+                    <li key={opener}>
+                      <button type="button" className="min-h-[40px] cursor-pointer rounded-lg bg-white px-3 py-1 text-[var(--w95-ink)] underline" onClick={() => { onDraft(opener); boxRef.current?.focus(); }}>{opener}</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           ) : (
             <ul className="flex flex-col" aria-label="Messages">
@@ -273,6 +288,7 @@ export default function Chat({ params }: Route.ComponentProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [linkNotice, setLinkNotice] = useState<string | null>(null);
+  const [friendBio, setFriendBio] = useState<{ id: string; bio: string } | null>(null);
 
   // The message box survives a reload: its text is saved encrypted in the vault, per chat. Saves run one at a
   // time so an older write never lands after a newer one, and a draft is only saved for the chat it was loaded for.
@@ -462,6 +478,16 @@ export default function Chat({ params }: Route.ComponentProps) {
     return () => { effectAlive = false; stop(); };
   }, [vault, connectionId, connectionFeedUrl, connectionVerified, relayEndpoint, reload]);
 
+  useEffect(() => {
+    if (!vault || !connectionId) return;
+    let cancelled = false;
+    // Only a nicety: without a profile the openers are general ones.
+    void getProfile(vault, connectionId)
+      .then((profile) => { if (!cancelled) setFriendBio({ id: connectionId, bio: profile?.bio ?? "" }); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [vault, connectionId]);
+
   if (!connection) {
     return (
       <Window title="Unknown connection">
@@ -599,6 +625,7 @@ export default function Chat({ params }: Route.ComponentProps) {
       busy={busy}
       error={error}
       linkNotice={linkNotice}
+      openers={helloOpeners(connection.handle, friendBio?.id === connection.id ? friendBio.bio : "", dayIndex(new Date()))}
       onDraft={setDraft}
       onSend={send}
       onShareLink={() => void shareLink(null)}

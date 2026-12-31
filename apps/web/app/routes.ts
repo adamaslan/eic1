@@ -16,6 +16,8 @@ export default [
     route("chat/:authorId", "routes/chat.tsx"),
     route("profile", "routes/profile.tsx"),
     route("profile/:authorId", "routes/profile.tsx", { id: "profile-author" }),
+    route("tools/play", "routes/play.tsx"),
+    route("tools/play/:game", "routes/play.tsx", { id: "play-game" }),
     route("tools", "routes/tools.tsx"),
     route("tools/journal", "routes/journal.tsx"),
     route("tools/music", "routes/music.tsx"),

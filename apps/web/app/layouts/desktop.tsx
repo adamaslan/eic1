@@ -23,6 +23,7 @@ const TABS = [
   { id: "messages", label: "Messages" },
   { id: "discover", label: "Discover" },
   { id: "draw", label: "Paint" },
+  { id: "play", label: "Play" },
   { id: "tools", label: "Tools" },
   { id: "connections", label: "Connections" },
   { id: "graph", label: "Graph" },
@@ -34,6 +35,7 @@ const START_ITEMS: StartItem[] = [
   { to: "/feed", label: "Feed", icon: "📰" },
   { to: "/compose", label: "New post", icon: "✏️" },
   { to: "/draw", label: "Paint", icon: "🖌️" },
+  { to: "/tools/play", label: "Play", icon: "🎲" },
   { to: "/tools/journal", label: "Journal", icon: "📓" },
   { to: "/tools/music", label: "Music", icon: "🎵" },
   { to: "/tools/calendar", label: "Calendar", icon: "📅" },
@@ -99,6 +101,8 @@ export default function DesktopLayout() {
       ? "compose"
       : pathname.startsWith("/draw")
         ? "draw"
+      : pathname.startsWith("/tools/play")
+        ? "play"
       : pathname.startsWith("/tools")
         ? "tools"
       : pathname.startsWith("/messages") || pathname.startsWith("/chat/")
@@ -154,7 +158,7 @@ export default function DesktopLayout() {
             >
               <Bevel variant={tab.id === active ? "in" : "out"}>
                 <Link
-                  to={tab.id === "home" ? "/" : `/${tab.id}`}
+                  to={tab.id === "home" ? "/" : tab.id === "play" ? "/tools/play" : `/${tab.id}`}
                   aria-current={tab.id === active ? "page" : undefined}
                   className={`block min-h-[44px] bg-[var(--w95-face)] px-3 py-1 text-[12px] whitespace-nowrap text-[var(--w95-ink)] sm:min-h-0 ${tab.id === active ? "translate-x-px translate-y-px font-bold" : ""}`}
                 >
