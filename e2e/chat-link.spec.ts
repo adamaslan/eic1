@@ -53,6 +53,10 @@ async function lastSharedLink(page: Page): Promise<string> {
 }
 
 test("signed connect links open the right chat; endpoint-unset sends stay local", async ({ browser }, testInfo) => {
+  // The endpoint-unset build exists only in the local/preview configuration. The live site
+  // is configured with its relay endpoint, so "This build has no relay endpoint" can never
+  // show there. The signed-connect half of this flow still runs in the local suite.
+  test.skip(process.env.EIC_TARGET_URL !== undefined, "endpoint-unset build only exists locally; production has its relay endpoint set");
   const aliceContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const bobContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {

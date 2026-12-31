@@ -66,6 +66,10 @@ async function setStudioBio(page: Page, displayName: string, bio: string, select
 }
 
 test("owner shares selected profile fields; recipient sees the preview and connects explicitly", async ({ browser }) => {
+  // Production's relay is membership-gated and this spec's test inviter is not a member, so
+  // the live relay correctly refuses enrollment (403). The flow needs a relay this spec
+  // controls, so it runs locally and in preview CI only.
+  test.skip(process.env.EIC_TARGET_URL !== undefined, "needs a test-controlled relay; production enrollment is membership-gated");
   const ownerContext = await browser.newContext();
   const friendContext = await browser.newContext();
   const owner = await ownerContext.newPage();
