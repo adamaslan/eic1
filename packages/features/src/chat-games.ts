@@ -58,7 +58,7 @@ export function formatThisOrThat(pairs: ReadonlyArray<readonly [string, string]>
 
 const TWO_TRUTHS_LINE = /^(\d)\) (.+)$/;
 const REVEAL_LINE = /^🎲 Two truths and a lie: the lie was ([123])\) (.+)$/;
-const THIS_OR_THAT_LINE = /^\d+\. (.+) or (.+)\?$/;
+const THIS_OR_THAT_LINE = /^(\d+)\. (.+) or (.+)\?$/;
 
 /**
  * Recognise a game body. Anything else returns null and is shown as plain text.
@@ -84,12 +84,43 @@ export function parseGameCard(body: string): GameCard | null {
     const last = rest[rest.length - 1];
     if (last !== "Reply with your picks, in order.") return null;
     const picks: Array<{ a: string; b: string }> = [];
-    for (const line of rest.slice(0, -1)) {
+    for (const [index, line] of rest.slice(0, -1).entries()) {
       const match = THIS_OR_THAT_LINE.exec(line);
-      if (!match) return null;
-      picks.push({ a: match[1]!, b: match[2]! });
+      // The card numbers rows itself, so other numbering would change what was written.
+      if (!match || Number(match[1]) !== index + 1) return null;
+      picks.push({ a: match[2]!, b: match[3]! });
     }
     return picks.length > 0 ? { kind: "this-or-that", picks } : null;
+  }
+  return null;
+}
+
+/** Rows the user left completely empty are not pairs. A half-filled row is kept, so it is reported. */
+export function filledPairs(pairs: ReadonlyArray<readonly [string, string]>): Array<readonly [string, string]> {
+  return pairs.filter(([a, b]) => a.trim() !== "" || b.trim() !== "");
+}
+
+/** The Two truths game at the end of a body, also when it was added below text already in the box. */
+function trailingTwoTruths(body: string): GameCard | null {
+  const at = body.lastIndexOf(`\n\n${TWO_TRUTHS_TITLE}`);
+  return parseGameCard(at === -1 ? body : body.slice(at + 2));
+}
+
+/**
+ * The newest start message I sent in this chat that has no reveal after it. Only the author knows the
+ * lie, so this is only used to offer the reveal.
+ */
+export function openTwoTruths(
+  messages: ReadonlyArray<{ direction: "in" | "out"; body: string; threadAuthorId: string }> | null,
+  authorId?: string,
+): Extract<GameCard, { phase: "start" }> | null {
+  for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
+    const message = messages![index]!;
+    // While a chat switch is loading, the previous thread can still be in hand: skip it.
+    if (message.direction !== "out" || (authorId && message.threadAuthorId !== authorId)) continue;
+    const card = trailingTwoTruths(message.body);
+    if (card?.kind !== "two-truths") continue;
+    return card.phase === "start" ? card : null;
   }
   return null;
 }
