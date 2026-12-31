@@ -150,7 +150,7 @@ export function ChatThreadView({
               <p className="text-[14px] font-bold">@{handle}</p>
               <p>{verified ? "No messages yet. Say hi - the first one is on you." : "No messages yet."}</p>
               {verified && <button type="button" className="rounded-full bg-[var(--w95-title-a)] px-4 py-2 font-bold text-white" onClick={() => addEmoji("👋")}>👋 Wave</button>}
-              {verified && openers && openers.length > 0 && (
+              {verified && !draft.trim() && openers && openers.length > 0 && (
                 <ul className="flex flex-col gap-1" aria-label="Ways to say hello">
                   {openers.map((opener) => (
                     <li key={opener}>
@@ -285,6 +285,8 @@ export default function Chat({ params }: Route.ComponentProps) {
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
   const [olderLeftOut, setOlderLeftOut] = useState(0);
   const [draft, setDraft] = useState("");
+  // Openers wait for the saved draft, or a tap could overwrite it before it appears.
+  const [draftLoadedFor, setDraftLoadedFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [linkNotice, setLinkNotice] = useState<string | null>(null);
@@ -303,12 +305,14 @@ export default function Chat({ params }: Route.ComponentProps) {
   useEffect(() => {
     draftOwnerRef.current = null;
     setDraft("");
+    setDraftLoadedFor(null);
     if (!vault || !authorId) return;
     let cancelled = false;
     void loadChatDraft(vault, authorId).catch(() => "").then((saved) => {
       if (cancelled) return;
       draftOwnerRef.current = authorId;
       setDraft((typed) => typed || saved);
+      setDraftLoadedFor(authorId);
     });
     return () => {
       cancelled = true;
@@ -625,7 +629,9 @@ export default function Chat({ params }: Route.ComponentProps) {
       busy={busy}
       error={error}
       linkNotice={linkNotice}
-      openers={helloOpeners(connection.handle, friendBio?.id === connection.id ? friendBio.bio : "", dayIndex(new Date()))}
+      openers={draftLoadedFor === authorId
+        ? helloOpeners(connection.handle, friendBio?.id === connection.id ? friendBio.bio : "", dayIndex(new Date()))
+        : []}
       onDraft={setDraft}
       onSend={send}
       onShareLink={() => void shareLink(null)}

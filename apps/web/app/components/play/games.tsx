@@ -7,6 +7,7 @@ import {
 } from "@veil/features";
 import { Button95 } from "~/ui95/Button95";
 import { drawGrid, samplePixels } from "~/platform/photo-maker";
+import { RELAY_APPLIED_EVENT } from "~/platform/relay-background";
 import { useSessionStore } from "~/platform/session";
 import { useSocial } from "~/platform/use-social";
 import { useMediaUri } from "~/platform/use-media-uri";
@@ -198,16 +199,39 @@ export function Passport() {
   const social = useSocial(vault);
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [error, setError] = useState(false);
+  // Bumped when the background relay saves something, so a reply that just arrived gets its stamp.
+  const [arrivals, setArrivals] = useState(0);
+  const { refresh } = social;
+  useEffect(() => {
+    const onApplied = () => {
+      setArrivals((value) => value + 1);
+      refresh();
+    };
+    window.addEventListener(RELAY_APPLIED_EVENT, onApplied);
+    return () => window.removeEventListener(RELAY_APPLIED_EVENT, onApplied);
+  }, [refresh]);
   useEffect(() => {
     if (!vault) return;
     let cancelled = false;
     listAllChatMessages(vault)
-      .then((all) => { if (!cancelled) setMessages(all); })
+      .then((all) => {
+        if (cancelled) return;
+        setMessages(all);
+        setError(false);
+      })
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
-  }, [vault]);
+  }, [vault, arrivals]);
 
   if (error) return <p role="alert" className="text-[#800000]">Your messages could not be read, so stamps are not shown.</p>;
+  if (social.items.status === "error") {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <p role="alert" className="text-[#800000]">{social.items.message}</p>
+        <Button95 onClick={social.refresh}>Try again</Button95>
+      </div>
+    );
+  }
   if (messages === null || social.items.status !== "ready") return <p>Loading…</p>;
   const friends = social.connections.filter((connection) => !connection.hidden);
   const items = social.items.items;
