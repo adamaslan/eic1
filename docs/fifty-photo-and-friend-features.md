@@ -134,3 +134,4 @@ Round 1 differs from the table in two places:
 3. **Is the order right?** If sending photos to friends matters most, 14 and its groundwork can come before Round 1.
 
 <!-- model-stamp: Claude Opus 5.6 (claude-opus-5-6) | session 01Sh4FFY | 2026-12-30 | author -->
+<!-- model-stamp: Claude Sonnet 5.6 (claude-sonnet-5-6) | session 01Sh4FFY | 2026-12-31 | editor -->
