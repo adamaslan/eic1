@@ -25,23 +25,39 @@ export function usePictures(max: number) {
   const [error, setError] = useState<string | null>(null);
   // Counts every change, so a preview made from earlier photos is never offered as current.
   const [revision, setRevision] = useState(0);
-  const live = useRef<Chosen[]>([]);
-  live.current = chosen;
+  const held = useRef<Chosen[]>([]);
+  // The newest load asked for per key; an older one that finishes late is dropped.
+  const wanted = useRef(new Map<string, number>());
+  const tickets = useRef(0);
+  const alive = useRef(true);
 
-  useEffect(() => () => {
-    for (const entry of live.current) {
-      URL.revokeObjectURL(entry.url);
-      entry.picture.close();
-    }
+  // A photo that leaves the list (removed, replaced or pushed out) is released.
+  useEffect(() => {
+    for (const entry of held.current) if (!chosen.includes(entry)) release(entry);
+    held.current = chosen;
+  }, [chosen]);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      held.current.forEach(release);
+    };
   }, []);
+
+  // A one-photo maker has a single slot, so any newer pick supersedes an older one.
+  const slot = (key: string) => (max === 1 ? "only" : key);
 
   async function add(blob: Blob, name: string, key: string = `${name}-${Math.random()}`) {
     setError(null);
+    const ticket = ++tickets.current;
+    wanted.current.set(slot(key), ticket);
     try {
       const picture = await createImageBitmap(blob);
+      if (!alive.current || wanted.current.get(slot(key)) !== ticket) return picture.close();
       const entry = { key, name, url: URL.createObjectURL(blob), picture };
       // Picking past the limit replaces the oldest, so a one-photo maker just swaps.
-      setChosen((current) => [...current, entry].slice(-max));
+      setChosen((current) => [...current.filter((old) => old.key !== key), entry].slice(-max));
       setRevision((value) => value + 1);
     } catch {
       setError(`${name} could not be opened as a picture.`);
@@ -49,10 +65,16 @@ export function usePictures(max: number) {
   }
 
   const remove = (key: string) => {
+    wanted.current.delete(slot(key));
     setChosen((current) => current.filter((entry) => entry.key !== key));
     setRevision((value) => value + 1);
   };
   return { chosen, add, remove, error, revision };
+}
+
+function release(entry: Chosen) {
+  URL.revokeObjectURL(entry.url);
+  entry.picture.close();
 }
 
 export function PhotoPicker({ pictures, max }: { pictures: ReturnType<typeof usePictures>; max: number }) {
@@ -133,18 +155,27 @@ export function Result({ title, ready, make, resetKey }: { title: string; ready:
   const vault = useSessionStore((state) => state.vault);
   const [made, setMade] = useState<{ blob: Blob; url: string; key: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
+  // Remembers which preview was saved, so a save that finishes late cannot mark a newer one.
+  const [saved, setSaved] = useState<{ id: string; url: string } | null>(null);
+  const alive = useRef(true);
   const [busy, setBusy] = useState(false);
   // A changed photo or caption makes the old preview wrong, so it stops being offered.
   const current = made && made.key === resetKey ? made : null;
 
+  const savedId = current && saved?.url === current.url ? saved.id : null;
+
   useEffect(() => () => { if (made) URL.revokeObjectURL(made.url); }, [made]);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
 
   async function build() {
     setNote(null);
-    setSaved(null);
     try {
       const blob = await canvasBlob(make());
+      // Left the screen while drawing: no cleanup would ever revoke a new URL.
+      if (!alive.current) return;
       setMade({ blob, url: URL.createObjectURL(blob), key: resetKey });
     } catch (caught) {
       setNote(caught instanceof Error ? caught.message : "The picture could not be made.");
@@ -163,7 +194,7 @@ export function Result({ title, ready, make, resetKey }: { title: string; ready:
         [image],
         { newId: newItemId, now: new Date() },
       );
-      setSaved(item.id);
+      setSaved({ id: item.id, url: current.url });
     } catch {
       setNote("The post could not be saved. Please try again.");
     } finally {
@@ -187,12 +218,12 @@ export function Result({ title, ready, make, resetKey }: { title: string; ready:
           <img src={current.url} alt={`${title} preview`} className="max-h-[60vh] w-full object-contain" />
           <div className="flex flex-wrap gap-2">
             <Button95 onClick={() => void share()}>↗ Share picture</Button95>
-            <Button95 onClick={() => void save()} disabled={busy || saved !== null}>Save as a private post</Button95>
+            <Button95 onClick={() => void save()} disabled={busy || savedId !== null}>Save as a private post</Button95>
           </div>
           <p className={HINT}>A shared picture is not encrypted: anyone who gets it can see it.</p>
         </>
       )}
-      {saved && <p role="status">Saved to your posts. <Link to={`/item/${saved}`} className="text-[var(--w95-link)] underline">Open it</Link></p>}
+      {savedId && <p role="status">Saved to your posts. <Link to={`/item/${savedId}`} className="text-[var(--w95-link)] underline">Open it</Link></p>}
       {note && <p role="status">{note}</p>}
     </div>
   );

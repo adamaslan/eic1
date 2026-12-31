@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useVaultItems, PROFILE_AVATARS } from "@veil/features";
 import { drawBooth, drawErrorMeme, drawGrid, drawPolaroid, drawPostcard, drawTradingCard } from "~/platform/photo-maker";
 import { useSessionStore } from "~/platform/session";
@@ -14,7 +14,7 @@ function TextField({ label, value, onChange, max }: { label: string; value: stri
   );
 }
 
-const keyOf = (...parts: (string | number)[]) => parts.join("|");
+const keyOf = (...parts: (string | number)[]) => JSON.stringify(parts);
 
 function Frame({ intro, children }: { intro: string; children: ReactNode }) {
   return (
@@ -35,7 +35,7 @@ export function Postcard() {
     <Frame intro="Your photo on the front, a few words and a stamp underneath.">
       <PhotoPicker pictures={pictures} max={1} />
       <TextField label="Message" value={message} onChange={setMessage} max={240} />
-      <Result title="Postcard" ready={!!photo} resetKey={keyOf(photo?.key ?? "", message)} make={() => drawPostcard(photo!.picture, message, settings.handle ?? "")} />
+      <Result title="Postcard" ready={!!photo} resetKey={keyOf(photo?.key ?? "", message, settings.handle ?? "")} make={() => drawPostcard(photo!.picture, message, settings.handle ?? "")} />
     </Frame>
   );
 }
@@ -167,12 +167,16 @@ export function TradingCard() {
   const art = usePictures(1);
   const [loadedId, setLoadedId] = useState<string | null>(null);
 
+  const latest = useRef(avatarId);
+
   async function choose(id: string) {
+    latest.current = id;
     setAvatarId(id);
     const avatar = PROFILE_AVATARS.find((entry) => entry.id === id)!;
     const blob = await (await fetch(`data:image/png;base64,${avatar.data}`)).blob();
+    if (latest.current !== id) return;
     await art.add(blob, avatar.label, id);
-    setLoadedId(id);
+    if (latest.current === id) setLoadedId(id);
   }
 
   return (
@@ -199,7 +203,7 @@ export function TradingCard() {
       <Result
         title="Trading card"
         ready={art.chosen[0]?.key === avatarId}
-        resetKey={keyOf(avatarId, ...facts)}
+        resetKey={keyOf(avatarId, settings.handle ?? "me", ...facts)}
         make={() => drawTradingCard(art.chosen[0]!.picture, settings.handle ?? "me", facts)}
       />
     </Frame>
