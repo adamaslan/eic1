@@ -13,7 +13,7 @@ const TINY_PNG = Buffer.from(
   "base64",
 );
 
-test("ambiguous publish shows the honest note, retry reuses the same link", async ({ browser }) => {
+test("ambiguous publish shows the honest note, retry reuses the same link", async ({ browser }, testInfo) => {
   test.skip(Boolean(remoteTarget) && process.env.EIC_SHARE_RELAY_E2E !== "on", "relay gated off on remote targets until activation");
   const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
   const page = await context.newPage();
@@ -49,11 +49,11 @@ test("ambiguous publish shows the honest note, retry reuses the same link", asyn
   // link's Revoke affordance stays available.
   await expect(page.getByText(/the link may already be live/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Revoke link" })).toBeVisible();
-  await page.screenshot({ path: "/downloads/ambiguous-share-note.png", fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath("ambiguous-share-note.png"), fullPage: true });
   // Retry: same link reused (same id - the pending intent is not retired), success note.
   await page.getByRole("button", { name: "↗ Share" }).click();
   await expect(page.getByText(/Link copied\. It shows this post's photo and text/)).toBeVisible();
-  await page.screenshot({ path: "/downloads/ambiguous-share-retry-ok.png", fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath("ambiguous-share-retry-ok.png"), fullPage: true });
   const shareUrl = await page.evaluate(() => navigator.clipboard.readText());
   expect(shareUrl).toMatch(/\/s\/[A-Za-z0-9_-]{16}$/);
   expect(seenIds.length).toBeGreaterThanOrEqual(2);
