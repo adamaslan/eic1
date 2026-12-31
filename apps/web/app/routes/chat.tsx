@@ -1,5 +1,5 @@
 import { PersonCircle } from "~/components/person-circle";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link } from "react-router";
 import { AppError, timeAgo } from "@veil/core";
 import {
@@ -20,9 +20,11 @@ import {
   chatBubbles,
   dayLabel,
   formatThisOrThat,
-  formatTwoTruthsReveal,
   formatTwoTruthsStart,
+  filledPairs,
+  openTwoTruths,
   parseGameCard,
+  withReveal,
   type ChatMessage,
   type GameCard,
   type GameValidation,
@@ -57,6 +59,8 @@ export function relayDisplayNotice(endpoint: string | undefined, notice: string 
 }
 
 const inputClass = "w-full bg-white px-1.5 py-1 text-[12px] text-[var(--w95-ink)] outline-none";
+// The game form is a white card, so its inputs need a visible edge.
+const gameInputClass = `${inputClass} min-h-[36px] rounded border border-[#808080]`;
 const gameButtonClass = "min-h-[40px] cursor-pointer rounded-lg bg-white px-3 py-1 text-[12px] text-[var(--w95-ink)] underline";
 
 /** A recognised game message. The text it came from is still what older versions show. */
@@ -87,18 +91,6 @@ function GameCardView({ card }: { card: GameCard }) {
   );
 }
 
-/** The newest start message I sent that has no reveal after it yet. Only the author knows the lie, so this only offers the reveal. */
-function openTwoTruths(messages: ChatMessage[] | null): Extract<GameCard, { phase: "start" }> | null {
-  for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
-    const message = messages?.[index];
-    if (!message || message.direction !== "out") continue;
-    const card = parseGameCard(message.body);
-    if (card?.kind === "two-truths" && card.phase === "reveal") return null;
-    if (card?.kind === "two-truths" && card.phase === "start") return card;
-  }
-  return null;
-}
-
 /**
  * Builds a game and puts it in the message box. Nothing is sent: the user still taps Send.
  * Text already in the box is kept, with the game added below it.
@@ -117,6 +109,15 @@ function GamePanel({ draft, onPut }: { draft: string; onPut: (text: string) => v
     setMode(null);
     setNote(null);
   }
+  const putTwoTruths = () => put(formatTwoTruthsStart(statements));
+  const putThisOrThat = () => put(formatThisOrThat(filledPairs(pairs)));
+  // These inputs sit inside the message form, where Enter would send whatever is already in the box.
+  const onEnter = (action: () => void) => (event: KeyboardEvent<HTMLDivElement>) => {
+    // Enter that confirms an input-method candidate is still typing, not "done".
+    if (event.key !== "Enter" || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    action();
+  };
 
   return (
     <div className="flex flex-col gap-2 text-[12px]">
@@ -125,33 +126,53 @@ function GamePanel({ draft, onPut }: { draft: string; onPut: (text: string) => v
         <button type="button" className={gameButtonClass} aria-expanded={mode === "this-or-that"} onClick={() => { setMode(mode === "this-or-that" ? null : "this-or-that"); setNote(null); }}>🎲 This or that</button>
       </div>
       {mode === "two-truths" && (
-        <div className="flex flex-col gap-1.5 rounded-lg bg-white p-2">
+        <div className="flex flex-col gap-1.5 rounded-lg bg-white p-2 text-black" onKeyDown={onEnter(putTwoTruths)}>
           <p>Write three things about you. One is a lie. Your friend guesses it, and you reveal it later.</p>
           {statements.map((value, index) => (
             <label key={index} className="flex flex-col gap-0.5">
               <span>Statement {index + 1}</span>
-              <input className={inputClass} value={value} maxLength={200} onChange={(event) => setStatements(statements.map((old, i) => (i === index ? event.target.value : old)))} />
+              <input className={gameInputClass} value={value} maxLength={200} onChange={(event) => setStatements(statements.map((old, i) => (i === index ? event.target.value : old)))} />
             </label>
           ))}
-          <Button95 type="button" onClick={() => put(formatTwoTruthsStart(statements))}>Put in message box</Button95>
+          <Button95 type="button" onClick={putTwoTruths}>Put in message box</Button95>
         </div>
       )}
       {mode === "this-or-that" && (
-        <div className="flex flex-col gap-1.5 rounded-lg bg-white p-2">
+        <div className="flex flex-col gap-1.5 rounded-lg bg-white p-2 text-black" onKeyDown={onEnter(putThisOrThat)}>
           <p>Give pairs. Your friend picks one from each.</p>
           {pairs.map(([a, b], index) => (
             <div key={index} className="flex gap-1.5">
-              <input className={inputClass} aria-label={`Choice A, pair ${index + 1}`} placeholder="Beach" value={a} maxLength={80} onChange={(event) => setPairs(pairs.map((pair, i) => (i === index ? [event.target.value, pair[1]] : pair)))} />
-              <input className={inputClass} aria-label={`Choice B, pair ${index + 1}`} placeholder="Mountains" value={b} maxLength={80} onChange={(event) => setPairs(pairs.map((pair, i) => (i === index ? [pair[0], event.target.value] : pair)))} />
+              <input className={gameInputClass} aria-label={`Choice A, pair ${index + 1}`} placeholder="Beach" value={a} maxLength={80} onChange={(event) => setPairs(pairs.map((pair, i) => (i === index ? [event.target.value, pair[1]] : pair)))} />
+              <input className={gameInputClass} aria-label={`Choice B, pair ${index + 1}`} placeholder="Mountains" value={b} maxLength={80} onChange={(event) => setPairs(pairs.map((pair, i) => (i === index ? [pair[0], event.target.value] : pair)))} />
             </div>
           ))}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={gameButtonClass} onClick={() => setPairs([...pairs, ["", ""]])} disabled={pairs.length >= 10}>Add a pair</button>
-            <Button95 type="button" onClick={() => put(formatThisOrThat(pairs))}>Put in message box</Button95>
+            <Button95 type="button" onClick={putThisOrThat}>Put in message box</Button95>
           </div>
         </div>
       )}
       {note && <p role="status" className="break-words text-[var(--w95-muted)]">{note}</p>}
+    </div>
+  );
+}
+
+/** Puts the reveal for my open game in the message box. Like the game itself, nothing is sent. */
+function RevealRow({ statements, draft, onPut }: { statements: readonly string[]; draft: string; onPut: (text: string) => void }) {
+  const [note, setNote] = useState<string | null>(null);
+  function reveal(lie: LieNumber) {
+    const result = withReveal(draft, statements, lie);
+    if (!result.ok) { setNote(result.reason); return; }
+    const combined = result.value;
+    if (combined.length > CHAT_BODY_MAX) { setNote(`That is too long to send with what is in the box. Keep it under ${CHAT_BODY_MAX} characters.`); return; }
+    setNote(null);
+    onPut(combined);
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span>Reveal the lie:</span>
+      {([1, 2, 3] as const).map((lie) => <button key={lie} type="button" className={gameButtonClass} onClick={() => reveal(lie)}>{lie}</button>)}
+      {note && <p role="status" className="w-full break-words text-[var(--w95-muted)]">{note}</p>}
     </div>
   );
 }
@@ -199,7 +220,7 @@ export function ChatThreadView({
   // Direct opens at the newest message and follows new ones in.
   useEffect(() => { endRef.current?.scrollIntoView?.({ block: "end" }); }, [count]);
   const addEmoji = (emoji: string) => { onDraft(`${draft}${emoji}`); boxRef.current?.focus(); };
-  const openGame = openTwoTruths(messages);
+  const openGame = openTwoTruths(messages, authorId);
   const now = new Date();
   return (
     <div className="mx-auto flex w-full max-w-[640px] flex-col gap-3">
@@ -332,29 +353,8 @@ export function ChatThreadView({
           )}
           {verified && (
             <div className="flex flex-col gap-2">
-              <GamePanel draft={draft} onPut={(text) => { onDraft(text); boxRef.current?.focus(); }} />
-              {openGame && (
-                <p className="flex flex-wrap items-center gap-2">
-                  <span>Reveal the lie:</span>
-                  {([1, 2, 3] as const).map((lie) => (
-                    <button
-                      key={lie}
-                      type="button"
-                      className={gameButtonClass}
-                      onClick={() => {
-                        const result = formatTwoTruthsReveal(openGame.statements, lie as LieNumber);
-                        if (!result.ok) return;
-                        const combined = draft.trim() ? `${draft}\n\n${result.value}` : result.value;
-                        if (combined.length > CHAT_BODY_MAX) return;
-                        onDraft(combined);
-                        boxRef.current?.focus();
-                      }}
-                    >
-                      {lie}
-                    </button>
-                  ))}
-                </p>
-              )}
+              <GamePanel key={authorId} draft={draft} onPut={(text) => { onDraft(text); boxRef.current?.focus(); }} />
+              {openGame && <RevealRow key={authorId} statements={openGame.statements} draft={draft} onPut={(text) => { onDraft(text); boxRef.current?.focus(); }} />}
             </div>
           )}
           {relay?.notice && <p role="status" className="break-words">{relay.notice}</p>}
@@ -534,11 +534,9 @@ export default function Chat({ params }: Route.ComponentProps) {
     const channel = appliedChannelRef.current;
     if (!channel || !connectionId) return;
     return listenForApplied(channel, connectionId, () => {
-      // A hidden tab must not mark the thread read. Clear the flag only after a visible refresh completes;
-      // otherwise a later unchanged outcome retries instead of going durably stale.
-      const visible = document.visibilityState === "visible";
-      void reloadWhenSeen({ visible: () => visible, reload: reloadRef.current, contention: contentionRef.current })
-        .then(() => { if (visible) contentionRef.current.dirty = false; })
+      // A hidden tab must not mark the thread read. The flag is not cleared here: a hidden notice can set it
+      // while this refresh is still running, and the next unchanged poll consumes it.
+      void reloadWhenSeen({ visible: () => document.visibilityState === "visible", reload: reloadRef.current, contention: contentionRef.current })
         .catch(() => undefined);
     });
   }, [connectionId]);

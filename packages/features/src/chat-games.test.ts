@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatThisOrThat, formatTwoTruthsReveal, formatTwoTruthsStart, parseGameCard } from "./chat-games";
+import { filledPairs, formatThisOrThat, formatTwoTruthsReveal, formatTwoTruthsStart, openTwoTruths, parseGameCard, withReveal } from "./chat-games";
 
 describe("two truths and a lie message", () => {
   it("formats three statements without saying which one is the lie", () => {
@@ -57,5 +57,45 @@ describe("parseGameCard", () => {
     expect(parseGameCard("🎲 Two truths and a lie\n1) a\n2) b\nWhich one is the lie? Reply with the number.")).toBeNull();
     expect(parseGameCard("🎲 Two truths and a lie: the lie was 9) x")).toBeNull();
     expect(parseGameCard("🎲 This or that\n1. just text\nReply with your picks, in order.")).toBeNull();
+  });
+});
+
+describe("filled pairs", () => {
+  it("drops blank rows, so one or two pairs make a game, and keeps a half-filled row to report", () => {
+    expect(formatThisOrThat(filledPairs([["Tea", "Coffee"], ["", " "], ["", ""]])).ok).toBe(true);
+    expect(formatThisOrThat(filledPairs([["Tea", ""], ["", ""]])).ok).toBe(false);
+  });
+});
+
+describe("the game waiting for a reveal", () => {
+  const start = "🎲 Two truths and a lie\n1) a\n2) b\n3) c\nWhich one is the lie? Reply with the number.";
+  const sent = (body: string, threadAuthorId = "bob") => ({ direction: "out" as const, body, threadAuthorId });
+
+  it("is found when the game was added below text already in the box, and closed by a reveal added the same way", () => {
+    expect(openTwoTruths([sent(`hello\n\n${start}`)], "bob")?.statements).toEqual(["a", "b", "c"]);
+    expect(openTwoTruths([sent(start), sent("ok\n\n🎲 Two truths and a lie: the lie was 2) b")], "bob")).toBeNull();
+  });
+
+  it("ignores the thread of the chat that was open before", () => {
+    expect(openTwoTruths([sent(start, "carol")], "bob")).toBeNull();
+  });
+
+  it("is not taken from a message the friend sent", () => {
+    expect(openTwoTruths([{ direction: "in", body: start, threadAuthorId: "bob" }], "bob")).toBeNull();
+  });
+});
+
+describe("this or that numbering", () => {
+  it("leaves differently numbered text as plain text", () => {
+    expect(parseGameCard("🎲 This or that\n7. Tea or Coffee?\nReply with your picks, in order.")).toBeNull();
+  });
+});
+
+describe("picking a different lie before sending", () => {
+  it("replaces the unsent reveal and keeps the text above it", () => {
+    const first = withReveal("ok then", ["a", "b", "c"], 2);
+    expect(first.ok && withReveal(first.value, ["a", "b", "c"], 3)).toEqual({ ok: true, value: "ok then\n\n🎲 Two truths and a lie: the lie was 3) c" });
+    const alone = withReveal("", ["a", "b", "c"], 1);
+    expect(alone.ok && withReveal(alone.value, ["a", "b", "c"], 2)).toEqual({ ok: true, value: "🎲 Two truths and a lie: the lie was 2) b" });
   });
 });
