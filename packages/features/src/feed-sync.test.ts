@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { encodeBase64, type Item, type Settings } from "@veil/core";
 import { SubtleCryptoPort, signPayload } from "@veil/crypto";
 import { createVault, type UnlockedVault } from "@veil/vault";
@@ -473,4 +473,24 @@ it("unknown connectivity: small data syncs, a large backlog waits, reported cell
   await saveSettings(bob, { ...settingsFor("bob-id", "bob"), syncOnCellular: true });
   const applied = await syncAllConnections(bob, { fetch: host.fetch, network: "unknown", newId: deps.newId, now: NOW });
   expect(applied.get("alice-id")!.status).toBe("applied");
+});
+
+describe("a storage failure while applying", () => {
+  it("keeps the chunk pending, so the next pull still delivers the message", async () => {
+    const { alice, bob } = await pairedVaults();
+    const toBob = (await listConnections(alice)).find((c) => c.id === "bob-id")!;
+    await sendChatMessage(alice, toBob, "do not lose me", deps);
+    const feedUrl = "https://feeds.example/alice";
+    const { host } = await aliceFeed(alice, [], 1, feedUrl);
+    const fromAlice = async () => ({ ...(await listConnections(bob)).find((c) => c.id === "alice-id")!, feedUrl });
+    const spy = vi.spyOn(bob, "putJsonIfUnchanged").mockRejectedValue(new DOMException("full", "QuotaExceededError"));
+    // More tries than the fetch limit: a full disk must never turn into a dropped message.
+    for (let attempt = 0; attempt <= MAX_CHUNK_FETCH_RETRIES; attempt++) {
+      const result = await syncConnection(bob, await fromAlice(), { ...deps, fetch: host.fetch, network: "wifi" });
+      expect(result.status).toBe("deferred");
+    }
+    spy.mockRestore();
+    await syncConnection(bob, await fromAlice(), { ...deps, fetch: host.fetch, network: "wifi" });
+    expect((await listChatThread(bob, "alice-id")).map((m) => m.body)).toEqual(["do not lose me"]);
+  });
 });

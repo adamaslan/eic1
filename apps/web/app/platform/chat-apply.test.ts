@@ -173,15 +173,16 @@ describe("applyCatchUpOutcome", () => {
   it("refreshes the open chat when a receipt-only pull marked a sent message delivered", async () => {
     const { calls, deps } = harness();
     await applyCatchUpOutcome({ status: "applied", appliedChat: 0, appliedReceipts: 1 }, deps);
-    // No message arrived, so no "applied"/"received" announcement, but the view must repaint.
-    expect(calls).toEqual(["reload", "unchanged"]);
+    // No message arrived, so no "received" notice, but this view and other tabs must repaint.
+    expect(calls).toEqual(["applied", "reload", "unchanged"]);
   });
 
   it("keeps the refresh debt when a receipt-only pull lands while the tab is hidden", async () => {
     const contention = { dirty: false };
     const { calls, deps } = harness({ active: () => false, contention });
     await applyCatchUpOutcome({ status: "applied", appliedChat: 0, appliedReceipts: 2 }, deps);
-    expect(calls).toEqual([]);
+    // Other tabs are told even from a hidden one; only this tab's repaint waits.
+    expect(calls).toEqual(["applied"]);
     expect(contention.dirty).toBe(true);
   });
 

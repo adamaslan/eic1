@@ -86,6 +86,9 @@ export interface SyncResult {
   error?: string;
 }
 
+const STORAGE_FAILURES = new Set(["QuotaExceededError", "AbortError", "TransactionInactiveError", "InvalidStateError", "UnknownError"]);
+const isStorageFailure = (error: unknown) => error instanceof DOMException && STORAGE_FAILURES.has(error.name);
+
 export async function syncConnection(vault: UnlockedVault, connection: Connection, deps: SyncDeps): Promise<SyncResult> {
   const settings = await loadSettings(vault);
   if (!settings.authorId) throw new AppError("Choose a handle before syncing.");
@@ -181,7 +184,8 @@ export async function syncConnection(vault: UnlockedVault, connection: Connectio
             const applied = await applyInboundChatEnvelope(vault, envelope, { newId: deps.newId, now: () => deps.now });
             if (applied.applied) appliedChat += 1;
             appliedReceipts += applied.delivered ?? 0;
-          } catch {
+          } catch (caught) {
+            if (isStorageFailure(caught)) throw caught;
             // A chunk can carry envelopes for connections whose keys rotated; one bad envelope
             // must not fail the whole sync. Others still apply.
           }
@@ -191,6 +195,12 @@ export async function syncConnection(vault: UnlockedVault, connection: Connectio
         appliedPosts += result.added + result.updated;
       }
     } catch (caught) {
+      // This device could not save it. That says nothing about the chunk, so keep it pending; it does not
+      // count toward the fetch retry limit, which would drop it for good.
+      if (isStorageFailure(caught)) {
+        pendingChunks.push(ref.id);
+        continue;
+      }
       // A chunk that fails integrity/signature/parse/apply is terminally rejected for this
       // manifest: it is not retried (the cursor advances past it) and does not masquerade as
       // a transient deferral. A corrected republish arrives under a newer seq and is applied

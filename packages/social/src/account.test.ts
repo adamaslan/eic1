@@ -1,3 +1,4 @@
+import { toSocialError } from "./account";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SocialError } from "./client";
 import { createAccountClient } from "./account";
@@ -59,5 +60,12 @@ describe("account library load", () => {
     const client = createAccountClient("https://example.test", "publishable");
     await Promise.all([client.user(), client.user(), client.user()]);
     expect(fake.createClient).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a second device creating the same profile", () => {
+  it("says the account already has a username instead of blaming the network", () => {
+    const error = toSocialError({ code: "23505", message: 'duplicate key value violates unique constraint "profiles_pkey"' });
+    expect(error.code).toBe("profile_exists");
   });
 });

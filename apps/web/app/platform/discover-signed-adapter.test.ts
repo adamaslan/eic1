@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { SubtleCryptoPort } from "@veil/crypto";
 import { createVault, type UnlockedVault } from "@veil/vault";
 import { MemoryStore } from "../../../../packages/vault/src/memory-store";
-import {
+import { removeConnection,
   buildShareBundle, importSealedConnect, loadOrCreateShareIdentity, sealConnectBundle,
   admitDirectoryPrincipal, defaultSettings, DirectoryService, emptyDirectory, listConnections, listChatThread,
   configureRelayFeed, loadSettings, myPrincipal, saveSettings, sendChatMessage, vaultDirectoryClient, type DirectoryAtomicStore, type DirectoryDatabase,
@@ -90,6 +90,24 @@ describe("Discover connect: request, accept, then chat", () => {
     const data = await alice.adapter.read();
     expect(data.failedImports).toBe(0);
     expect((await listConnections(alice.vault)).map((c) => c.id)).toHaveLength(1);
+  });
+
+  it("asking again for someone I removed brings the connection back", async () => {
+    const { alice, bob } = await setup();
+    await alice.adapter.request(bob.principal); await bob.adapter.accept(alice.principal); await alice.adapter.read();
+    await removeConnection(alice.vault, "bob-id", { dropPosts: false });
+    // A plain read must not undo the removal.
+    await alice.adapter.read();
+    expect(await listConnections(alice.vault)).toEqual([]);
+    await alice.adapter.request(bob.principal);
+    expect((await listConnections(alice.vault)).map((c) => c.id)).toEqual(["bob-id"]);
+  });
+
+  it("accepting again after the reply was lost succeeds", async () => {
+    const { alice, bob } = await setup();
+    await alice.adapter.request(bob.principal); await bob.adapter.accept(alice.principal);
+    await expect(bob.adapter.accept(alice.principal)).resolves.toBeUndefined();
+    expect(await listConnections(bob.vault)).toHaveLength(1);
   });
 
   it("a pending request creates no connection on either side", async () => {

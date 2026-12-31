@@ -61,8 +61,9 @@ export async function applyCatchUpOutcome(outcome: CatchUpOutcome, deps: {
 }): Promise<void> {
   // The writes are already committed when this hook runs: the announcement belongs to
   // other tabs, so it fires even when this tab is hidden or its own reload later fails.
-  if (outcome.appliedChat) deps.onApplied(outcome.appliedChat);
-  const changed = (outcome.appliedChat ?? 0) + (outcome.appliedReceipts ?? 0) > 0;
+  const applied = (outcome.appliedChat ?? 0) + (outcome.appliedReceipts ?? 0);
+  const changed = applied > 0;
+  if (changed) deps.onApplied(applied);
   if (!deps.active()) {
     // An applied outcome discarded while hidden must not go stale: the cursor already
     // advanced, so the next poll reads unchanged and a clean flag would skip the reload
