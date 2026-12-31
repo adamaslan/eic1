@@ -45,3 +45,4 @@ export * from "./discover-vault";
 export * from "./discover-connect";
 export * from "./positive-words";
 export * from "./play";
+export * from "./chat-games";
