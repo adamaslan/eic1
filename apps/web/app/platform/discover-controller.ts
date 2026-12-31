@@ -87,6 +87,8 @@ export class DirectoryController {
     catch (error) {
       // A card hidden or expired since the list loaded is not retryable: say so, and drop it from the list.
       if (error instanceof Error && error.message === "That card is no longer listed.") this.update({ cards: this.state.cards.filter((c) => c.id !== id), error: "That person is no longer in Discover." });
+      // Says no more than that: a decline is not disclosed, and retrying cannot change the answer.
+      else if (error instanceof Error && error.message === "No pending request was confirmed.") this.update({ error: "A request to this person can't be sent right now." });
       else this.update({ error: "Couldn't send the request. Try again." });
     }
     finally { this.update({ busy: false }); }

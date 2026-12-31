@@ -14,5 +14,10 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
   },
+  // Found late, these make the dev server rebuild and reload the page mid-use, which locks an open vault and
+  // failed the first browser-test run on every fresh install.
+  optimizeDeps: {
+    include: ["@noble/ciphers/chacha.js", "@noble/curves/ed25519.js", "@noble/hashes/hkdf.js", "@noble/hashes/sha2.js", "@supabase/supabase-js", "idb", "motion/react", "zod", "zustand"],
+  },
   plugins: [tailwindcss(), reactRouter()],
 });

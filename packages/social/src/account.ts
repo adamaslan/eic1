@@ -37,6 +37,7 @@ export function toSocialError(error: { message?: string; code?: string }): Socia
     [/username_reserved/, "username_reserved", "That username is reserved. Pick another."],
     [/rate_limited/, "rate_limited", "Too many requests today. Try again tomorrow."],
     [/profiles_username_key/, "username_taken", "That username is taken."],
+    [/profiles_pkey/, "profile_exists", "This account already has a username."],
     [/unavailable/, "blocked", "That person is not available."],
   ];
   const hit = known.find(([pattern]) => pattern.test(text));

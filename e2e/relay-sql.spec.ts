@@ -8,9 +8,11 @@ test.skip(process.env.EIC_LOCAL_RELAY_TEST !== '1', 'Needs the relay build and s
 const RELAY = 'http://127.0.0.1:54321';
 const PASS = 'local-test-only-vault-20261230';
 
+// Tokens are single-use on the relay, which outlives a retry, so each run needs its own.
+const RUN = Date.now().toString(36);
 const turnstileStub = (tag: string) => `(() => { let n = 0; window.turnstile = {
-  render(el, o) { window.__ts = o; setTimeout(() => o.callback('synthetic-token-${tag}-' + (++n)), 30); return 'w1'; },
-  reset() { setTimeout(() => window.__ts.callback('synthetic-token-${tag}-' + (++n)), 30); },
+  render(el, o) { window.__ts = o; setTimeout(() => o.callback('synthetic-token-${tag}-${RUN}-' + (++n)), 30); return 'w1'; },
+  reset() { setTimeout(() => window.__ts.callback('synthetic-token-${tag}-${RUN}-' + (++n)), 30); },
   remove() {},
 }; })();`;
 
@@ -57,7 +59,11 @@ async function revisit(p: Person, path: string) {
 }
 async function openChat(p: Person) {
   await goto(p.page, '/connections');
-  await p.page.getByRole('link', { name: 'Chat' }).first().click();
+  // A click in the same instant as the page change above was once lost on a slow runner.
+  await expect(async () => {
+    await p.page.getByRole('link', { name: 'Chat' }).first().click({ timeout: 2_000 });
+    await expect(p.page).toHaveURL(/\/chat\//, { timeout: 2_000 });
+  }).toPass();
   await expect(p.page.getByLabel('Message', { exact: true })).toBeVisible();
 }
 async function send(p: Person, text: string) {
@@ -66,22 +72,25 @@ async function send(p: Person, text: string) {
   await expect(p.page.getByRole('status', { name: /Message status: .*(Sent to relay|Delivered)/ }).last()).toBeVisible();
 }
 
-test('three new people join Discover; two connect and message both ways through the real relay SQL', async ({ browser }) => {
+test('three new people join Discover; two connect and message both ways through the real relay SQL', async ({ browser }, testInfo) => {
   const sent: string[] = [];
+  // Cards from an earlier attempt stay listed on the relay, so each attempt needs its own names.
+  const run = `${testInfo.retry}${testInfo.repeatEachIndex}`;
+  const aliceName = `Synthetic Alice ${run}`;
   const alice = await person(browser, 'sql-alice', sent);
   const bob = await person(browser, 'sql-bob', sent);
   const carol = await person(browser, 'sql-carol', sent);
 
   // Every one of them must get in on the same day.
-  await joinAndList(alice, 'Synthetic Alice');
-  await joinAndList(bob, 'Synthetic Bob');
-  await joinAndList(carol, 'Synthetic Carol');
+  await joinAndList(alice, aliceName);
+  await joinAndList(bob, `Synthetic Bob ${run}`);
+  await joinAndList(carol, `Synthetic Carol ${run}`);
 
   await test.step('Bob finds Alice and asks to connect', async () => {
     await revisit(bob, '/discover');
-    await bob.page.getByLabel('Search people').fill('Synthetic Alice');
-    await bob.page.getByRole('button', { name: 'View Synthetic Alice' }).click();
-    await bob.page.getByRole('button', { name: 'Add Synthetic Alice' }).click();
+    await bob.page.getByLabel('Search people').fill(aliceName);
+    await bob.page.getByRole('button', { name: `View ${aliceName}` }).click();
+    await bob.page.getByRole('button', { name: `Add ${aliceName}` }).click();
     await expect(bob.page.getByText('Request sent. This does not open a chat or allow messages.')).toBeVisible();
   });
 
@@ -95,7 +104,7 @@ test('three new people join Discover; two connect and message both ways through 
 
   await test.step('Bob receives it and replies', async () => {
     await revisit(bob, '/discover');
-    await expect(bob.page.getByText('Synthetic Alice').first()).toBeVisible();
+    await expect(bob.page.getByText(aliceName).first()).toBeVisible();
     await openChat(bob);
     await expect(bob.page.getByText('synthetic hello from alice', { exact: true })).toBeVisible({ timeout: 60_000 });
     await send(bob, 'synthetic reply from bob');
