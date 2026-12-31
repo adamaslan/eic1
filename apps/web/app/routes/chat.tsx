@@ -19,7 +19,14 @@ import {
   outboundStatus,
   chatBubbles,
   dayLabel,
+  formatThisOrThat,
+  formatTwoTruthsReveal,
+  formatTwoTruthsStart,
+  parseGameCard,
   type ChatMessage,
+  type GameCard,
+  type GameValidation,
+  type LieNumber,
 } from "@veil/features";
 import type { Route } from "./+types/chat";
 import { Button95 } from "~/ui95/Button95";
@@ -50,6 +57,104 @@ export function relayDisplayNotice(endpoint: string | undefined, notice: string 
 }
 
 const inputClass = "w-full bg-white px-1.5 py-1 text-[12px] text-[var(--w95-ink)] outline-none";
+const gameButtonClass = "min-h-[40px] cursor-pointer rounded-lg bg-white px-3 py-1 text-[12px] text-[var(--w95-ink)] underline";
+
+/** A recognised game message. The text it came from is still what older versions show. */
+function GameCardView({ card }: { card: GameCard }) {
+  if (card.kind === "this-or-that") {
+    return (
+      <span className="flex flex-col gap-1">
+        <span className="font-bold">🎲 This or that</span>
+        {card.picks.map((pick, index) => <span key={index}>{index + 1}. {pick.a} or {pick.b}?</span>)}
+        <span className="text-[11px] opacity-80">Reply with your picks, in order.</span>
+      </span>
+    );
+  }
+  if (card.phase === "reveal") {
+    return (
+      <span className="flex flex-col gap-1">
+        <span className="font-bold">🎲 Two truths and a lie</span>
+        <span>The lie was {card.lie}) {card.statement}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="flex flex-col gap-1">
+      <span className="font-bold">🎲 Two truths and a lie</span>
+      {card.statements.map((statement, index) => <span key={index}>{index + 1}) {statement}</span>)}
+      <span className="text-[11px] opacity-80">Which one is the lie? Reply with the number.</span>
+    </span>
+  );
+}
+
+/** The newest start message I sent that has no reveal after it yet. Only the author knows the lie, so this only offers the reveal. */
+function openTwoTruths(messages: ChatMessage[] | null): Extract<GameCard, { phase: "start" }> | null {
+  for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
+    const message = messages?.[index];
+    if (!message || message.direction !== "out") continue;
+    const card = parseGameCard(message.body);
+    if (card?.kind === "two-truths" && card.phase === "reveal") return null;
+    if (card?.kind === "two-truths" && card.phase === "start") return card;
+  }
+  return null;
+}
+
+/**
+ * Builds a game and puts it in the message box. Nothing is sent: the user still taps Send.
+ * Text already in the box is kept, with the game added below it.
+ */
+function GamePanel({ draft, onPut }: { draft: string; onPut: (text: string) => void }) {
+  const [mode, setMode] = useState<"two-truths" | "this-or-that" | null>(null);
+  const [statements, setStatements] = useState(["", "", ""]);
+  const [pairs, setPairs] = useState<Array<[string, string]>>([["", ""], ["", ""], ["", ""]]);
+  const [note, setNote] = useState<string | null>(null);
+
+  function put(result: GameValidation) {
+    if (!result.ok) { setNote(result.reason); return; }
+    const combined = draft.trim() ? `${draft}\n\n${result.value}` : result.value;
+    if (combined.length > CHAT_BODY_MAX) { setNote(`That is too long to send with what is in the box. Keep it under ${CHAT_BODY_MAX} characters.`); return; }
+    onPut(combined);
+    setMode(null);
+    setNote(null);
+  }
+
+  return (
+    <div className="flex flex-col gap-2 text-[12px]">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={gameButtonClass} aria-expanded={mode === "two-truths"} onClick={() => { setMode(mode === "two-truths" ? null : "two-truths"); setNote(null); }}>🎲 Two truths and a lie</button>
+        <button type="button" className={gameButtonClass} aria-expanded={mode === "this-or-that"} onClick={() => { setMode(mode === "this-or-that" ? null : "this-or-that"); setNote(null); }}>🎲 This or that</button>
+      </div>
+      {mode === "two-truths" && (
+        <div className="flex flex-col gap-1.5 rounded-lg bg-white p-2">
+          <p>Write three things about you. One is a lie. Your friend guesses it, and you reveal it later.</p>
+          {statements.map((value, index) => (
+            <label key={index} className="flex flex-col gap-0.5">
+              <span>Statement {index + 1}</span>
+              <input className={inputClass} value={value} maxLength={200} onChange={(event) => setStatements(statements.map((old, i) => (i === index ? event.target.value : old)))} />
+            </label>
+          ))}
+          <Button95 type="button" onClick={() => put(formatTwoTruthsStart(statements))}>Put in message box</Button95>
+        </div>
+      )}
+      {mode === "this-or-that" && (
+        <div className="flex flex-col gap-1.5 rounded-lg bg-white p-2">
+          <p>Give pairs. Your friend picks one from each.</p>
+          {pairs.map(([a, b], index) => (
+            <div key={index} className="flex gap-1.5">
+              <input className={inputClass} aria-label={`Choice A, pair ${index + 1}`} placeholder="Beach" value={a} maxLength={80} onChange={(event) => setPairs(pairs.map((pair, i) => (i === index ? [event.target.value, pair[1]] : pair)))} />
+              <input className={inputClass} aria-label={`Choice B, pair ${index + 1}`} placeholder="Mountains" value={b} maxLength={80} onChange={(event) => setPairs(pairs.map((pair, i) => (i === index ? [pair[0], event.target.value] : pair)))} />
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={gameButtonClass} onClick={() => setPairs([...pairs, ["", ""]])} disabled={pairs.length >= 10}>Add a pair</button>
+            <Button95 type="button" onClick={() => put(formatThisOrThat(pairs))}>Put in message box</Button95>
+          </div>
+        </div>
+      )}
+      {note && <p role="status" className="break-words text-[var(--w95-muted)]">{note}</p>}
+    </div>
+  );
+}
 
 // Pure presentational half, exported for render tests. The route component below owns vault access.
 export function ChatThreadView({
@@ -94,6 +199,7 @@ export function ChatThreadView({
   // Direct opens at the newest message and follows new ones in.
   useEffect(() => { endRef.current?.scrollIntoView?.({ block: "end" }); }, [count]);
   const addEmoji = (emoji: string) => { onDraft(`${draft}${emoji}`); boxRef.current?.focus(); };
+  const openGame = openTwoTruths(messages);
   const now = new Date();
   return (
     <div className="mx-auto flex w-full max-w-[640px] flex-col gap-3">
@@ -164,6 +270,7 @@ export function ChatThreadView({
             <ul className="flex flex-col" aria-label="Messages">
               {chatBubbles(messages).map(({ message, dayStart, continues }) => {
                 const out = message.direction === "out";
+                const card = parseGameCard(message.body);
                 return (
                   <li key={message.id} className={`flex flex-col ${out ? "items-end" : "items-start"} ${continues ? "mt-0.5" : "mt-2"}`}>
                     {dayStart && <span className="my-2 self-center text-[11px] text-[var(--w95-muted)]">{dayLabel(message.sentAt, now)}</span>}
@@ -171,7 +278,7 @@ export function ChatThreadView({
                       {!out && authorId && (continues ? <span className="w-7 shrink-0" aria-hidden="true" /> : <PersonCircle id={authorId} name={handle} authorId={authorId} size={28} />)}
                       {/* Speaker name for screen readers sits beside the bubble, so the bubble's text is exactly the message. */}
                       <span className="sr-only">{out ? "You" : `@${handle}`}:</span>
-                      <span className={`whitespace-pre-wrap break-words rounded-[18px] px-3 py-2 text-[13px] ${out ? "bg-[#3797f0] text-white" : "bg-white text-black"}`}>{message.body}</span>
+                      <span className={`whitespace-pre-wrap break-words rounded-[18px] px-3 py-2 text-[13px] ${out ? "bg-[#3797f0] text-white" : "bg-white text-black"}`}>{card ? <GameCardView card={card} /> : message.body}</span>
                     </span>
                     <span className={`px-1 text-[10px] text-[var(--w95-muted)] ${!out && authorId ? "pl-9" : ""}`}>
                       {timeAgo(message.sentAt, now)} ago
@@ -222,6 +329,33 @@ export function ChatThreadView({
             <span className="text-[var(--w95-muted)]">
               {draft.length}/{CHAT_BODY_MAX}
             </span>
+          )}
+          {verified && (
+            <div className="flex flex-col gap-2">
+              <GamePanel draft={draft} onPut={(text) => { onDraft(text); boxRef.current?.focus(); }} />
+              {openGame && (
+                <p className="flex flex-wrap items-center gap-2">
+                  <span>Reveal the lie:</span>
+                  {([1, 2, 3] as const).map((lie) => (
+                    <button
+                      key={lie}
+                      type="button"
+                      className={gameButtonClass}
+                      onClick={() => {
+                        const result = formatTwoTruthsReveal(openGame.statements, lie as LieNumber);
+                        if (!result.ok) return;
+                        const combined = draft.trim() ? `${draft}\n\n${result.value}` : result.value;
+                        if (combined.length > CHAT_BODY_MAX) return;
+                        onDraft(combined);
+                        boxRef.current?.focus();
+                      }}
+                    >
+                      {lie}
+                    </button>
+                  ))}
+                </p>
+              )}
+            </div>
           )}
           {relay?.notice && <p role="status" className="break-words">{relay.notice}</p>}
           {relay && (

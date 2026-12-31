@@ -111,6 +111,8 @@ Round 1 differs from the table in two places:
 - **Who's it for?** links to the post's sharing buttons, or dismisses with "Just me". There is no friend picker yet; that arrives with Send to a friend (14).
 - **Photo bingo** keeps its card only while the screen is open. Make the picture to keep it.
 
+**Round 2 status (partial, 2 of 11):** Built 38 Two truths and a lie and 40 This or that inside chat. A game is ordinary message text, so the message format does not change and older versions show the same text as a plain line. The chat screen only shows a card for recognised text. Nothing is sent until the user taps Send. The lie goes out only in the reveal. Not yet built: 39, 41–43, 45–49, and the Round 2 game 36 (sticker remix, which has rules but no UI). Known limit: a This-or-that choice that contains the word "or" may split in the wrong place on the card. The text itself is unaffected.
+
 ## Rules for all 50
 
 - **Nothing leaves the device without a tap** that says who will see it.
@@ -135,3 +137,4 @@ Round 1 differs from the table in two places:
 
 <!-- model-stamp: Claude Opus 5.6 (claude-opus-5-6) | session 01Sh4FFY | 2026-12-30 | author -->
 <!-- model-stamp: Claude Sonnet 5.6 (claude-sonnet-5-6) | session 01Sh4FFY | 2026-12-31 | editor -->
+<!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session 01Sh4FFY | 2026-12-31 | editor -->
