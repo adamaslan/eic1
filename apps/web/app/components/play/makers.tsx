@@ -127,8 +127,10 @@ export function MonthInPhotos() {
                   if (!on) return pictures.remove(item.id);
                   // Already loaded from an earlier tick that was undone before it finished.
                   if (pictures.chosen.some((entry) => entry.key === item.id)) return;
-                  const bytes = await vault?.getRecord(item.mediaIds[0]!);
-                  if (bytes) await pictures.add(new Blob([bytes], { type: item.mediaMime }), item.title, item.id);
+                  await pictures.add(async () => {
+                    const bytes = await vault?.getRecord(item.mediaIds[0]!);
+                    return bytes ? new Blob([bytes], { type: item.mediaMime }) : null;
+                  }, item.title, item.id);
                 }}
               />
               {item.title}

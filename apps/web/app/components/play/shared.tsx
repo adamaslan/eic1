@@ -27,7 +27,7 @@ export function usePictures(max: number) {
   const [revision, setRevision] = useState(0);
   const held = useRef<Chosen[]>([]);
   // The newest load asked for per key; an older one that finishes late is dropped.
-  const wanted = useRef(new Map<string, number>());
+  const wanted = useRef(new Map<string, { ticket: number; key: string }>());
   const tickets = useRef(0);
   const alive = useRef(true);
 
@@ -48,13 +48,22 @@ export function usePictures(max: number) {
   // A one-photo maker has a single slot, so any newer pick supersedes an older one.
   const slot = (key: string) => (max === 1 ? "only" : key);
 
-  async function add(blob: Blob, name: string, key: string = `${name}-${Math.random()}`) {
+  // The source may still have to be read; the slot is claimed now, when the pick is made.
+  async function add(source: Blob | (() => Promise<Blob | null>), name: string, key: string = `${name}-${Math.random()}`) {
     setError(null);
     const ticket = ++tickets.current;
-    wanted.current.set(slot(key), ticket);
+    const earlier = wanted.current.get(slot(key));
+    wanted.current.set(slot(key), { ticket, key });
+    const stale = () => !alive.current || wanted.current.get(slot(key))?.ticket !== ticket;
     try {
+      const blob = typeof source === "function" ? await source() : source;
+      if (!blob) {
+        // Nothing to show, so this pick must not cancel an earlier one still loading.
+        if (!stale() && earlier) wanted.current.set(slot(key), earlier);
+        return;
+      }
       const picture = await createImageBitmap(blob);
-      if (!alive.current || wanted.current.get(slot(key)) !== ticket) return picture.close();
+      if (stale()) return picture.close();
       const entry = { key, name, url: URL.createObjectURL(blob), picture };
       // Picking past the limit replaces the oldest, so a one-photo maker just swaps.
       setChosen((current) => [...current.filter((old) => old.key !== key), entry].slice(-max));
@@ -65,7 +74,8 @@ export function usePictures(max: number) {
   }
 
   const remove = (key: string) => {
-    wanted.current.delete(slot(key));
+    // Only cancel a load of the photo being removed, not a different one on its way.
+    if (wanted.current.get(slot(key))?.key === key) wanted.current.delete(slot(key));
     setChosen((current) => current.filter((entry) => entry.key !== key));
     setRevision((value) => value + 1);
   };
@@ -84,8 +94,10 @@ export function PhotoPicker({ pictures, max }: { pictures: ReturnType<typeof use
   const mine = state.status === "ready" ? state.items.filter((item) => item.authorId === null && item.mediaIds.length > 0) : [];
 
   async function fromPost(item: Item) {
-    const bytes = await vault?.getRecord(item.mediaIds[0]!);
-    if (bytes) await pictures.add(new Blob([bytes], { type: item.mediaMime }), item.title);
+    await pictures.add(async () => {
+      const bytes = await vault?.getRecord(item.mediaIds[0]!);
+      return bytes ? new Blob([bytes], { type: item.mediaMime }) : null;
+    }, item.title);
   }
 
   return (

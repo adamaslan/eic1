@@ -214,7 +214,11 @@ export function Passport() {
     if (!vault) return;
     let cancelled = false;
     listAllChatMessages(vault)
-      .then((all) => { if (!cancelled) setMessages(all); })
+      .then((all) => {
+        if (cancelled) return;
+        setMessages(all);
+        setError(false);
+      })
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
   }, [vault, arrivals]);
