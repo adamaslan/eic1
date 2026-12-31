@@ -102,8 +102,12 @@ test("two quick picks for one bingo square keep only the last", async ({ page })
   const photo = await png(page, 320, 240);
   await slowNextDecode(page, 1000);
   await square.setInputFiles(photo);
-  await square.setInputFiles({ ...photo, name: "second.png" });
+  const second = await png(page, 200, 240);
+  await square.setInputFiles({ ...second, name: "second.png" });
   await page.waitForTimeout(1600);
+  // The second pick is the one on the square (200 px wide, the first was 320).
+  const shown = square.locator("xpath=..").locator("img");
+  await expect.poll(() => shown.evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBe(200);
   // One photo URL for the one square; the late first pick adds nothing.
   expect(await liveUrls(page)).toBe(1);
 });
@@ -122,6 +126,22 @@ test("a save that finishes late does not mark the newer preview", async ({ page 
   await expect(page.getByRole("img", { name: "Polaroid preview" })).toBeVisible();
   await expect(page.getByText("Saved to your posts.")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save as a private post" })).toBeEnabled();
+  // The earlier save really happened: it is one of this month's posts.
+  await openGame(page, "Month in photos");
+  await expect(page.getByRole("checkbox", { name: "Polaroid" })).toHaveCount(1);
+});
+
+test("removing the shown photo does not cancel the one still loading", async ({ page }) => {
+  await instrument(page);
+  await createVault(page);
+  await openGame(page, "Polaroid");
+  const photo = await png(page, 320, 240);
+  await chooser(page).setInputFiles({ ...photo, name: "a.png" });
+  await expect(page.getByRole("img", { name: "a.png" })).toBeVisible();
+  await slowNextDecode(page, 1000);
+  await chooser(page).setInputFiles({ ...photo, name: "b.png" });
+  await page.getByRole("button", { name: "Remove a.png" }).click();
+  await expect(page.getByRole("img", { name: "b.png" })).toBeVisible();
 });
 
 test("color hunt scores the whole photo, not its centre square", async ({ page }) => {
