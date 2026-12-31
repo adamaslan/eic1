@@ -182,7 +182,8 @@ export function drawTradingCard(avatar: Picture, handle: string, facts: string[]
 /** Reads the canvas down to a small square, enough for a color score. */
 export function samplePixels(picture: Picture): Uint8ClampedArray {
   const { context } = canvasOf(80, 80, "#fff");
-  cover(context, picture, { x: 0, y: 0, width: 80, height: 80 });
+  // The whole photo, stretched: the score is a share of its area, so nothing may be cropped.
+  context.drawImage(picture, 0, 0, 80, 80);
   return context.getImageData(0, 0, 80, 80).data;
 }
 
