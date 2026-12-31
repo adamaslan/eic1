@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { AppError, type Category, type ItemType } from "@veil/core";
 import {
   LISTING_CATEGORIES,
@@ -28,7 +28,9 @@ export default function Compose() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const [type, setType] = useState<ItemType>("photo");
-  const [title, setTitle] = useState("");
+  // Photo of the day arrives with its prompt as the title; it stays editable.
+  const suggested = (useLocation().state as { title?: unknown } | null)?.title;
+  const [title, setTitle] = useState(typeof suggested === "string" ? suggested : "");
   const [category, setCategory] = useState<Category>(LISTING_CATEGORIES[0] ?? "electronics");
   const [price, setPrice] = useState("");
   const [description, setDescription] = useState("");
@@ -72,8 +74,8 @@ export default function Compose() {
     setNotice(null);
     setSaving(true);
     try {
-      await saveComposedItem(vault, result.fields, images, { newId: newItemId, now: new Date() });
-      navigate(type === "photo" ? "/feed" : "/market", { state: { saved: true } });
+      const item = await saveComposedItem(vault, result.fields, images, { newId: newItemId, now: new Date() });
+      navigate(type === "photo" ? "/feed" : "/market", { state: { saved: true, savedId: item.id } });
     } catch (caught) {
       setNotice(caught instanceof AppError ? caught.message : "The post could not be saved. Please try again.");
     } finally {
