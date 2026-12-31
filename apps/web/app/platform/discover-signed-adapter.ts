@@ -1,5 +1,5 @@
 import { VaultLockedError } from "@veil/core";
-import { blockDiscoverPerson, importSealedConnect, listDiscoverBlocks, myPrincipal, sealConnectBundle, SignedDirectoryClient, unblockDiscoverPerson, type DirectoryRead } from "@veil/features";
+import { listConnections, blockDiscoverPerson, importSealedConnect, listDiscoverBlocks, myPrincipal, sealConnectBundle, SignedDirectoryClient, unblockDiscoverPerson, type DirectoryRead } from "@veil/features";
 import type { UnlockedVault } from "@veil/vault";
 import type { DirectoryAdapter } from "./discover-controller";
 
@@ -80,12 +80,21 @@ export function signedDirectoryAdapter(client: SignedDirectoryClient, vault: Unl
       const confirmed = await client.execute({ action: "request", target, sealed });
       const me = await myPrincipal(vault);
       const request = confirmed.requests.find((r) => r.from === me && r.to === target);
-      if (!request || request.status === "declined") throw new Error("No pending request was confirmed.");
+      if (!request) throw new Error("The request was not confirmed.");
+      if (request.status === "declined") throw new Error("No pending request was confirmed.");
+      // Already accepted and I am asking again: I removed them. Asking is explicit, so import their reply again;
+      // the mark only stops a plain read from undoing a removal.
+      // Never over a friend I still have: a re-import restarts their sync progress.
+      if (request.status === "accepted" && request.acceptSealed && !(await listConnections(vault)).some((c) => c.pubkey === request.toPubkey)) {
+        await importSealedConnect(vault, request.acceptSealed, request.toPubkey, { newId, now: CONNECT_CLOCK() });
+      }
     },
     accept: async (requester) => {
       const data = await fetchRaw();
       const me = await myPrincipal(vault);
-      const request = data.requests.find((r) => r.from === requester && r.to === me && r.status === "pending");
+      const request = data.requests.find((r) => r.from === requester && r.to === me && r.status !== "declined");
+      // The server took an earlier accept and only its reply was lost: there is nothing left to do.
+      if (request?.status === "accepted" && await vault.getJson(connectMarker(vault, requester, me)) === true) return;
       if (!request || !request.requestSealed) throw new Error("No incoming request from that person.");
       // Import the requester's bundle first, then send mine back, sealed to them.
       await importIfNew(requester, me, request.requestSealed, request.fromPubkey);

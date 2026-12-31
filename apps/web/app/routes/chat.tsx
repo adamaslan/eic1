@@ -400,10 +400,11 @@ export default function Chat({ params }: Route.ComponentProps) {
     const channel = appliedChannelRef.current;
     if (!channel || !connectionId) return;
     return listenForApplied(channel, connectionId, () => {
-      // Clear only after the refresh actually completes; a failed reload keeps the flag
-      // so a later unchanged outcome retries instead of going durably stale.
-      void reloadRef.current()
-        .then(() => { contentionRef.current.dirty = false; })
+      // A hidden tab must not mark the thread read. Clear the flag only after a visible refresh completes;
+      // otherwise a later unchanged outcome retries instead of going durably stale.
+      const visible = document.visibilityState === "visible";
+      void reloadWhenSeen({ visible: () => visible, reload: reloadRef.current, contention: contentionRef.current })
+        .then(() => { if (visible) contentionRef.current.dirty = false; })
         .catch(() => undefined);
     });
   }, [connectionId]);
@@ -532,7 +533,9 @@ export default function Chat({ params }: Route.ComponentProps) {
     // Anything typed during the save is re-saved by the debounced draft effect on the next change.
     setDraft((current) => (current === sentBody ? "" : current));
     try {
-      setMessages(await listChatThread(vault, connection.id));
+      const thread = await listChatThread(vault, connection.id);
+      // This component stays mounted across chats: never paint one friend's thread under another's name.
+      if (authorIdRef.current === connection.id) setMessages(thread);
     } catch (caught) {
       console.error("chat refresh after send failed", caught);
       setError("Sent and stored on this device. The thread could not refresh - reload to see it.");

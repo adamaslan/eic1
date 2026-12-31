@@ -48,6 +48,12 @@ describe("Discover local state, not a hosted directory", () => {
     expect(model.state.error).toBe("That person is no longer in Discover.");
     expect(model.state.cards).toEqual([]); expect(model.state.requested).toEqual([]);
   });
+  it("a request the relay will not take again does not invite a retry", async () => {
+    const { model, adapter } = fixture(); await model.load();
+    (adapter.request as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("No pending request was confirmed."));
+    await model.request(card.id);
+    expect(model.state.error).toBe("A request to this person can't be sent right now.");
+  });
   it("any other request failure stays a retryable error and keeps the card", async () => {
     const { model, adapter } = fixture(); await model.load();
     (adapter.request as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("boom"));

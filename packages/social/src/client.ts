@@ -7,6 +7,7 @@ export type SocialErrorCode =
   | "not_signed_in"
   | "username_taken"
   | "username_reserved"
+  | "profile_exists"
   | "rate_limited"
   | "blocked"
   | "network";

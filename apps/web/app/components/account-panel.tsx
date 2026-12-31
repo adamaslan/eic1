@@ -75,6 +75,8 @@ export function AccountPanel() {
       await load();
       if (done) setNotice(done);
     } catch (caught) {
+      // Another device may have changed the account since this screen loaded: show what is there now.
+      await load();
       setError(message(caught));
     } finally {
       setBusy(false);
