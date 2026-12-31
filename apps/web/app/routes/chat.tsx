@@ -20,11 +20,11 @@ import {
   chatBubbles,
   dayLabel,
   formatThisOrThat,
-  formatTwoTruthsReveal,
   formatTwoTruthsStart,
   filledPairs,
   openTwoTruths,
   parseGameCard,
+  withReveal,
   type ChatMessage,
   type GameCard,
   type GameValidation,
@@ -113,7 +113,8 @@ function GamePanel({ draft, onPut }: { draft: string; onPut: (text: string) => v
   const putThisOrThat = () => put(formatThisOrThat(filledPairs(pairs)));
   // These inputs sit inside the message form, where Enter would send whatever is already in the box.
   const onEnter = (action: () => void) => (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
+    // Enter that confirms an input-method candidate is still typing, not "done".
+    if (event.key !== "Enter" || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
     event.preventDefault();
     action();
   };
@@ -160,9 +161,9 @@ function GamePanel({ draft, onPut }: { draft: string; onPut: (text: string) => v
 function RevealRow({ statements, draft, onPut }: { statements: readonly string[]; draft: string; onPut: (text: string) => void }) {
   const [note, setNote] = useState<string | null>(null);
   function reveal(lie: LieNumber) {
-    const result = formatTwoTruthsReveal(statements, lie);
+    const result = withReveal(draft, statements, lie);
     if (!result.ok) { setNote(result.reason); return; }
-    const combined = draft.trim() ? `${draft}\n\n${result.value}` : result.value;
+    const combined = result.value;
     if (combined.length > CHAT_BODY_MAX) { setNote(`That is too long to send with what is in the box. Keep it under ${CHAT_BODY_MAX} characters.`); return; }
     setNote(null);
     onPut(combined);
@@ -533,11 +534,9 @@ export default function Chat({ params }: Route.ComponentProps) {
     const channel = appliedChannelRef.current;
     if (!channel || !connectionId) return;
     return listenForApplied(channel, connectionId, () => {
-      // A hidden tab must not mark the thread read. Clear the flag only after a visible refresh completes;
-      // otherwise a later unchanged outcome retries instead of going durably stale.
-      const visible = document.visibilityState === "visible";
-      void reloadWhenSeen({ visible: () => visible, reload: reloadRef.current, contention: contentionRef.current })
-        .then(() => { if (visible) contentionRef.current.dirty = false; })
+      // A hidden tab must not mark the thread read. The flag is not cleared here: a hidden notice can set it
+      // while this refresh is still running, and the next unchanged poll consumes it.
+      void reloadWhenSeen({ visible: () => document.visibilityState === "visible", reload: reloadRef.current, contention: contentionRef.current })
         .catch(() => undefined);
     });
   }, [connectionId]);
