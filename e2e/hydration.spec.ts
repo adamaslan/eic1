@@ -41,6 +41,9 @@ test("document hydrates clean under Netlify's production head rewrite (no #418)"
   // Only the initial document needs the rewrite; assets and later requests pass through.
   await page.route("**/*", async (route) => {
     if (route.request().resourceType() !== "document") return route.continue();
+    // A deploy preview also embeds Netlify's own toolbar document. It is not under test, and
+    // fetching it here failed the run when the test ended first.
+    if (new URL(route.request().url()).hostname === "app.netlify.com") return route.continue();
     const response = await route.fetch();
     let body = await response.text();
     const anchor = '<meta name="viewport"';
