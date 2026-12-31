@@ -124,3 +124,17 @@ export function openTwoTruths(
   }
   return null;
 }
+
+/** The message box with this reveal added. A reveal already waiting there, unsent, is replaced, so one answer goes out. */
+export function withReveal(draft: string, statements: readonly string[], lie: LieNumber): GameValidation {
+  const result = formatTwoTruthsReveal(statements, lie);
+  if (!result.ok) return result;
+  let kept = draft;
+  for (const other of [1, 2, 3] as const) {
+    const waiting = formatTwoTruthsReveal(statements, other);
+    if (!waiting.ok) continue;
+    if (kept === waiting.value) kept = "";
+    else if (kept.endsWith(`\n\n${waiting.value}`)) kept = kept.slice(0, -(waiting.value.length + 2));
+  }
+  return { ok: true, value: kept.trim() ? `${kept}\n\n${result.value}` : result.value };
+}

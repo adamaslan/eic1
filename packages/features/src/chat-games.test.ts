@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filledPairs, formatThisOrThat, formatTwoTruthsReveal, formatTwoTruthsStart, openTwoTruths, parseGameCard } from "./chat-games";
+import { filledPairs, formatThisOrThat, formatTwoTruthsReveal, formatTwoTruthsStart, openTwoTruths, parseGameCard, withReveal } from "./chat-games";
 
 describe("two truths and a lie message", () => {
   it("formats three statements without saying which one is the lie", () => {
@@ -88,5 +88,14 @@ describe("the game waiting for a reveal", () => {
 describe("this or that numbering", () => {
   it("leaves differently numbered text as plain text", () => {
     expect(parseGameCard("🎲 This or that\n7. Tea or Coffee?\nReply with your picks, in order.")).toBeNull();
+  });
+});
+
+describe("picking a different lie before sending", () => {
+  it("replaces the unsent reveal and keeps the text above it", () => {
+    const first = withReveal("ok then", ["a", "b", "c"], 2);
+    expect(first.ok && withReveal(first.value, ["a", "b", "c"], 3)).toEqual({ ok: true, value: "ok then\n\n🎲 Two truths and a lie: the lie was 3) c" });
+    const alone = withReveal("", ["a", "b", "c"], 1);
+    expect(alone.ok && withReveal(alone.value, ["a", "b", "c"], 2)).toEqual({ ok: true, value: "🎲 Two truths and a lie: the lie was 2) b" });
   });
 });
