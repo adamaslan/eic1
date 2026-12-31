@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { promptOfDay } from "@veil/features";
 import { Bingo, ColorHunt, MatchingPairs, Passport, QuestionDeck } from "~/components/play/games";
@@ -54,7 +54,17 @@ export default function Play() {
 
 function Hub() {
   const navigate = useNavigate();
-  const [prompt] = useState(() => promptOfDay(new Date()));
+  const [prompt, setPrompt] = useState(() => promptOfDay(new Date()));
+  // A hub left open past midnight, or brought back from the background, shows today's prompt.
+  useEffect(() => {
+    const refresh = () => setPrompt(promptOfDay(new Date()));
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
   const groups = [...new Set(ACTIVITIES.map((entry) => entry.group))];
   return (
     <div className="mx-auto flex w-full max-w-[640px] flex-col gap-2">

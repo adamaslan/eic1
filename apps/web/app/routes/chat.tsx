@@ -150,7 +150,7 @@ export function ChatThreadView({
               <p className="text-[14px] font-bold">@{handle}</p>
               <p>{verified ? "No messages yet. Say hi - the first one is on you." : "No messages yet."}</p>
               {verified && <button type="button" className="rounded-full bg-[var(--w95-title-a)] px-4 py-2 font-bold text-white" onClick={() => addEmoji("👋")}>👋 Wave</button>}
-              {verified && openers && openers.length > 0 && (
+              {verified && !draft.trim() && openers && openers.length > 0 && (
                 <ul className="flex flex-col gap-1" aria-label="Ways to say hello">
                   {openers.map((opener) => (
                     <li key={opener}>
