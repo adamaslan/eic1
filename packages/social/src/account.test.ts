@@ -69,3 +69,26 @@ describe("a second device creating the same profile", () => {
     expect(error.code).toBe("profile_exists");
   });
 });
+
+describe("username and password", () => {
+  it("logs in with the address made from the username, and reports the username back", async () => {
+    const signInWithPassword = vi.fn().mockResolvedValue({ error: null });
+    const getSession = vi.fn().mockResolvedValue({ data: { session: { user: { id: "u", email: "pat@users.everybodyiscool.netlify.app" } } }, error: null });
+    fake.createClient.mockReturnValue({ auth: { signInWithPassword, getSession } });
+    const client = createAccountClient("https://example.test", "publishable");
+    await client.logInWithPassword("pat", "a-long-password");
+    expect(signInWithPassword).toHaveBeenCalledWith({ email: "pat@users.everybodyiscool.netlify.app", password: "a-long-password" });
+    await expect(client.user()).resolves.toMatchObject({ passwordUsername: "pat" });
+  });
+
+  it("refuses a signup that comes back without a session", async () => {
+    fake.createClient.mockReturnValue({ auth: { signUp: vi.fn().mockResolvedValue({ data: { session: null }, error: null }) } });
+    const client = createAccountClient("https://example.test", "publishable");
+    await expect(client.createPasswordAccount("pat", "a-long-password")).rejects.toMatchObject({ code: "blocked" });
+  });
+
+  it("says wrong username or password instead of blaming the network", () => {
+    expect(toSocialError({ code: "invalid_credentials", message: "Invalid login credentials" }).code).toBe("bad_login");
+    expect(toSocialError({ message: "username_taken" }).code).toBe("username_taken");
+  });
+});

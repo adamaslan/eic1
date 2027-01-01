@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { SocialError, USERNAME_PATTERN, type AccountFriend, type AccountProfile, type AccountUser } from "@veil/social";
+import { MIN_PASSWORD_LENGTH, RESERVED_USERNAMES, SocialError, USERNAME_PATTERN, type AccountFriend, type AccountProfile, type AccountUser } from "@veil/social";
 import { loadSettings } from "@veil/features";
 import { Button95 } from "~/ui95/Button95";
-import { accountClient, publicIdentity } from "~/platform/account";
+import { accountClient, passwordLoginAvailable, publicIdentity } from "~/platform/account";
 import { useSessionStore } from "~/platform/session";
 
 const inputClass = "w-full bg-white px-1.5 py-1 text-[16px] text-[var(--w95-ink)] outline-none";
@@ -18,11 +18,13 @@ function message(caught: unknown): string {
   return caught instanceof SocialError ? caught.message : "Something went wrong. Try again.";
 }
 
-/** Sign in with Google, pick a username, and keep a friend list that follows you between devices. */
+/** Log in with a username and password or with Google, and keep a friend list that follows you between devices. */
 export function AccountPanel() {
   const vault = useSessionStore((state) => state.vault);
   const [state, setState] = useState<State>({ status: "loading" });
   const [username, setUsername] = useState("");
+  const [loginName, setLoginName] = useState("");
+  const [password, setPassword] = useState("");
   const [friendName, setFriendName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -101,14 +103,49 @@ export function AccountPanel() {
     );
   }
   if (state.status === "signed-out") {
+    const name = loginName.trim().replace(/^@/, "");
+    const logIn = (event: FormEvent) => {
+      event.preventDefault();
+      void run(async () => {
+        await accountClient().logInWithPassword(name, password);
+        setPassword("");
+      });
+    };
+    const create = () =>
+      run(async () => {
+        if (!USERNAME_PATTERN.test(name)) throw new SocialError("blocked", "Usernames are 3 to 30 letters, numbers or _.");
+        if (RESERVED_USERNAMES.includes(name)) throw new SocialError("username_reserved", "That username is reserved. Pick another.");
+        if (password.length < MIN_PASSWORD_LENGTH) throw new SocialError("weak_password", `Use at least ${MIN_PASSWORD_LENGTH} characters.`);
+        await accountClient().createPasswordAccount(name, password);
+        setPassword("");
+      });
     return (
       <div className="flex flex-col gap-2 text-[12px]">
-        <p>Sign in to have the same username and friends on your phone and computer. Your vault stays on this device.</p>
-        <p>The server sees your email, Google name and photo, username, your vault's public signing key and author ID, friends and when you connect. It never sees what is in your vault.</p>
+        <p>Log in to have the same username and friends on your phone and computer. Your vault stays on this device.</p>
+        {passwordLoginAvailable && (
+          <form className="flex flex-col gap-2" onSubmit={logIn}>
+            <label className="flex flex-col gap-0.5">
+              Username
+              <input className={inputClass} name="username" autoComplete="username" value={loginName} maxLength={31} required
+                autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(event) => setLoginName(event.target.value.toLowerCase())} />
+            </label>
+            <label className="flex flex-col gap-0.5">
+              Password
+              <input className={inputClass} name="password" type="password" autoComplete="current-password" value={password} required
+                onChange={(event) => setPassword(event.target.value)} />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button95 type="submit" className="min-h-[44px]" disabled={busy}>Log in</Button95>
+              <Button95 className="min-h-[44px]" disabled={busy || !name || !password} onClick={create}>Create account</Button95>
+            </div>
+            <p>A new password needs at least {MIN_PASSWORD_LENGTH} characters. There is no password reset, so keep it somewhere safe.</p>
+          </form>
+        )}
         {feedback}
         <Button95 className="min-h-[44px] self-start" disabled={busy} onClick={() => run(() => accountClient().signInWithGoogle(`${location.origin}/me`))}>
-          Sign in with Google
+          Log in with Google
         </Button95>
+        <p>The server sees your username, your vault's public signing key and author ID, friends and when you connect. With Google it also sees your email, name and photo. It never sees what is in your vault.</p>
       </div>
     );
   }
@@ -119,29 +156,35 @@ export function AccountPanel() {
   );
 
   if (!profile) {
-    const valid = USERNAME_PATTERN.test(username);
+    const fixed = user.passwordUsername;
+    const chosen = fixed ?? username;
+    const valid = USERNAME_PATTERN.test(chosen);
     return (
       <div className="flex flex-col gap-2 text-[12px]">
-        <p>Signed in as {user.email}.</p>
+        <p>Signed in as {fixed ? `@${fixed}` : user.email}.</p>
         {vault ? (
           <form
             className="flex flex-col gap-2"
             onSubmit={(event: FormEvent) => {
               event.preventDefault();
-              void run(async () => accountClient().createProfile(user.id, username, await publicIdentity(vault, user.id)));
+              void run(async () => accountClient().createProfile(user.id, chosen, await publicIdentity(vault, user.id)));
             }}
           >
-            <label className="flex flex-col gap-0.5">
-              Choose a username
-              <input className={inputClass} value={username} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false}
-                onChange={(event) => setUsername(event.target.value.toLowerCase())} />
-            </label>
-            <p>3 to 30 letters, numbers or _.</p>
-            <Button95 type="submit" className="min-h-[44px] self-start" disabled={busy || !valid}>Save username</Button95>
+            {!fixed && (
+              <>
+                <label className="flex flex-col gap-0.5">
+                  Choose a username
+                  <input className={inputClass} value={username} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                    onChange={(event) => setUsername(event.target.value.toLowerCase())} />
+                </label>
+                <p>3 to 30 letters, numbers or _.</p>
+              </>
+            )}
+            <Button95 type="submit" className="min-h-[44px] self-start" disabled={busy || !valid}>{fixed ? "Finish setting up" : "Save username"}</Button95>
           </form>
         ) : (
           <p>
-            Open your vault once to choose a username. If you already use EIC on another device, sign in there first.{" "}
+            Open your vault once to finish your username. If you already use EIC on another device, sign in there first.{" "}
             <Link to="/unlock" state={{ from: "/me" }} className="text-[var(--w95-link)] underline">Open vault</Link>
           </p>
         )}
@@ -155,7 +198,7 @@ export function AccountPanel() {
   const others = friends.filter((friend) => friend.state !== "incoming");
   return (
     <div className="flex flex-col gap-2 text-[12px]">
-      <p>You are <b>@{profile.username}</b> ({user.email}).</p>
+      <p>You are <b>@{profile.username}</b>{user.passwordUsername ? "" : ` (${user.email})`}.</p>
       <form
         className="flex items-end gap-2"
         onSubmit={(event: FormEvent) => {

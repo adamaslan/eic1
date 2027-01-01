@@ -6,6 +6,8 @@ export type SocialErrorCode =
   | "social_backend_disabled"
   | "not_signed_in"
   | "username_taken"
+  | "bad_login"
+  | "weak_password"
   | "username_reserved"
   | "profile_exists"
   | "rate_limited"

@@ -10,6 +10,9 @@ const publishableKey = import.meta.env.VITE_EIC_SUPABASE_KEY as string | undefin
 
 export const accountsAvailable = socialBackendEnabled(import.meta.env) && Boolean(url && publishableKey);
 
+/** Off until the migration, auth hook and email settings are in place (docs/password-login-setup.md). */
+export const passwordLoginAvailable = accountsAvailable && import.meta.env.VITE_EIC_PASSWORD_LOGIN === "on";
+
 let client: AccountClient | null = null;
 
 /** Created on first use, so nothing contacts the account service until a screen asks. */
