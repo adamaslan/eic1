@@ -398,7 +398,7 @@ export default function Connections() {
             <AccountPanel />
           ) : (
             <p className="text-[12px]">
-              <Link to="/me" className="text-[var(--w95-link)] underline">Sign in with Google</Link> to get a username and keep friends on your phone and computer.
+              <Link to="/me" className="text-[var(--w95-link)] underline">Log in</Link> to get a username and keep friends on your phone and computer.
             </p>
           )}
         </Window>

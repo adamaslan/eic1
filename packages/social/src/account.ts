@@ -6,9 +6,17 @@ import { SocialError, type SocialErrorCode } from "./client";
 export const ACCOUNT_STORAGE_KEY = "eic.account.v1";
 export const USERNAME_PATTERN = /^[a-z0-9_]{3,30}$/;
 
+/** Supabase Auth needs an email, so a username account gets this address. No mail is ever sent to it. */
+export const PASSWORD_EMAIL_DOMAIN = "users.everybodyiscool.netlify.app";
+export const MIN_PASSWORD_LENGTH = 8;
+
+const passwordEmail = (username: string) => `${username}@${PASSWORD_EMAIL_DOMAIN}`;
+
 export interface AccountUser {
   id: string;
   email: string;
+  /** Set only for username+password accounts: the login name, which is also their username. */
+  passwordUsername?: string;
 }
 
 export interface AccountProfile {
@@ -36,11 +44,16 @@ export function toSocialError(error: { message?: string; code?: string }): Socia
   const known: [RegExp, SocialErrorCode, string][] = [
     [/username_reserved/, "username_reserved", "That username is reserved. Pick another."],
     [/rate_limited/, "rate_limited", "Too many requests today. Try again tomorrow."],
-    [/profiles_username_key/, "username_taken", "That username is taken."],
+    [/invalid_credentials|Invalid login credentials/, "bad_login", "Wrong username or password."],
+    [/user_already_exists|already registered/, "username_taken", "That username is taken."],
+    [/weak_password/, "weak_password", "Pick a longer or less common password."],
+    [/over_request_rate_limit|over_email_send_rate_limit/, "rate_limited", "Too many tries. Wait a few minutes and try again."],
+    [/username_only|email_provider_disabled|signup_disabled/, "blocked", "Password accounts are not switched on here."],
+    [/username_taken|profiles_username_key/, "username_taken", "That username is taken."],
     [/profiles_pkey/, "profile_exists", "This account already has a username."],
     [/unavailable/, "blocked", "That person is not available."],
   ];
-  const hit = known.find(([pattern]) => pattern.test(text));
+  const hit = known.find(([pattern]) => pattern.test(text) || pattern.test(error.code ?? ""));
   if (hit) return new SocialError(hit[1], hit[2]);
   return new SocialError("network", "The account service did not answer. Check your connection and try again.");
 }
@@ -67,7 +80,10 @@ export function createAccountClient(url: string, publishableKey: string) {
     const { data, error } = await supabase.auth.getSession();
     if (error) throw toSocialError(error);
     const found = data.session?.user;
-    return found ? { id: found.id, email: found.email ?? "" } : null;
+    if (!found) return null;
+    const email = found.email ?? "";
+    const [name, domain] = email.split("@");
+    return { id: found.id, email, ...(domain === PASSWORD_EMAIL_DOMAIN ? { passwordUsername: name } : {}) };
   }
 
   async function rpc<T>(name: string, args?: Record<string, unknown>): Promise<T> {
@@ -86,6 +102,18 @@ export function createAccountClient(url: string, publishableKey: string) {
         options: { redirectTo, queryParams: { prompt: "select_account" } },
       });
       if (error) throw toSocialError(error);
+    },
+    async logInWithPassword(username: string, password: string): Promise<void> {
+      const supabase = await connect();
+      const { error } = await supabase.auth.signInWithPassword({ email: passwordEmail(username), password });
+      if (error) throw toSocialError(error);
+    },
+    async createPasswordAccount(username: string, password: string): Promise<void> {
+      const supabase = await connect();
+      const { data, error } = await supabase.auth.signUp({ email: passwordEmail(username), password });
+      if (error) throw toSocialError(error);
+      // No session means "Confirm email" is still on, and that mail can never arrive.
+      if (!data.session) throw new SocialError("blocked", "Password accounts are not switched on here.");
     },
     async signOut(): Promise<void> {
       const supabase = await connect();
